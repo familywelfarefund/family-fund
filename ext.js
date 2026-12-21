@@ -64,7 +64,19 @@ export function install(ctx) {
   async function autoNotify() {
     const c = cfg(), d = new Date(), cur = L.ymOf(d), day = d.getDate();
     const once = async (id, to, title, body, kind) => { if (autoDone.has(id)) return; autoDone.add(id); if (!(await dbApi.get('notifications', id))) await api.notify(to, title, body, kind, id); };
+    if (/^\d{4}-\d{2}$/.test(c.invoiceStart || '') && cur < c.invoiceStart) return;   // v9.3: nothing is due before the launch month
     await once(`m1-${cur}`, 'all', `Monthly contribution for ${L.fmtMonth(cur)}`, `Dues for ${L.fmtMonth(cur)} must be paid by the ${c.dueDay}th. Pay under Pay › Monthly contribution and attach your receipt.`, 'due');
+    // v9.3: a reminder three days before the due date to everyone whose share for this month is not paid yet
+    if (day < c.dueDay && day >= c.dueDay - 3) {
+      const soon = new Map();
+      for (const p of S.persons) {
+        if (!p.isMember || p.deathDate) continue;
+        const dd = L.personDues(c, p, S.entries, d); if (!dd.unpaid.length) continue;
+        const o = ownerOf(p); if (!o) continue;
+        (soon.get(o) || soon.set(o, []).get(o)).push(`${p.fullName}: ${rs(dd.unpaidAmt)}`);
+      }
+      for (const [o, lines] of soon) await once(`soon-${cur}-${o}`, o, `Reminder: your monthly share is due on the ${c.dueDay}th`, `${lines.join('; ')}. ${c.dueDay - day} day(s) left. Pay under Pay › Monthly contribution and attach the receipt picture.`, 'due');
+    }
     if (day >= c.dueDay) {
       const byOwner = new Map();
       for (const p of S.persons) {
@@ -137,8 +149,8 @@ export function install(ctx) {
     <div class="card"><div class="mute sm">My funds</div>
      <div class="kpis"><div><span>In my personal fund${ps.length > 1 ? 's' : ''}</span><b class="num">${num(personal)}</b></div><div><span>Given to the common fund</span><b class="num">${num(common)}</b></div><div><span>Members in my care</span><b class="num">${mems.length}</b></div><div><span>Waiting for verification</span><b class="num">${pp}</b></div></div>
      <p class="sm mute" style="margin:10px 0 0">Out of every monthly payment ${Math.round(c.commonPct * 100)}% goes to the common fund that helps the whole family, and ${100 - Math.round(c.commonPct * 100)}% stays in the member's personal fund. You can use your personal fund for a serious medical emergency or marriage, or donate it to the common fund at any time.</p></div>
-    ${mems.length ? `<div class="card"><h3>Members I pay for</h3>${mems.map(p => { const x = dues.get(p.id), age = L.ageOn(p.dob); return `<div class="li"><div class="t"><b>${esc(p.fullName)}</b>${age !== '' && age < 18 ? tag('Under 18') : ''}${x.overdue.length ? tag(x.overdue.length + ' month(s) overdue', 'bad') : x.pendingNow.length ? tag('Due this month', 'acc') : tag('Up to date', 'ok')}<div class="mute sm">${rs(L.rateFor(c, p, L.ymOf(d)))} a month · personal fund ${rs(x.personal)}${age !== '' && age < 18 ? ' (kept with the guardian until 18, then moves to their own account)' : ''}</div></div><div class="a"><button data-act="payNew" data-kind="monthly" data-p="${esc(p.id)}">Pay</button>${x.personal > 0 ? `<button data-act="donatePersonal" data-p="${esc(p.id)}">Donate into Common Fund</button>` : ''}</div></div>`; }).join('')}</div>` : ''}
-    ${non.length ? `<div class="card"><h3>Join the fund</h3><p class="sm mute" style="margin-top:0">Only registered members receive full help. Others in the family record can receive limited help.</p>${non.map(p => `<div class="li"><div class="t"><b>${esc(p.fullName)}</b><div class="mute sm">Registration ${rs(L.regFeeFor(c, p))} + ${rs(L.rateFor(c, p, L.ymOf(d)))} a month</div></div><div class="a"><button data-act="payNew" data-kind="join" data-p="${esc(p.id)}">Join</button></div></div>`).join('')}</div>` : ''}
+    ${mems.length ? `<div class="card"><h3>Members I pay for</h3>${mems.map(p => { const x = dues.get(p.id), age = L.ageOn(p.dob); return `<div class="li"><div class="t"><b>${esc(p.fullName)}</b>${age !== '' && age < 17 ? tag('Under 18') : ''}${!p.userUid && age === 17 ? tag('Turns 18 soon', 'acc') : ''}${!p.userUid && age !== '' && age >= 18 ? tag('18+: can have their own login', 'acc') : ''}${x.overdue.length ? tag(x.overdue.length + ' month(s) overdue', 'bad') : x.pendingNow.length ? tag('Due this month', 'acc') : tag('Up to date', 'ok')}<div class="mute sm">${rs(L.rateFor(c, p, L.ymOf(d)))} a month · personal fund ${rs(x.personal)}${age !== '' && age < 18 ? ' (kept with the guardian until 18, then moves to their own account)' : ''}</div></div><div class="a"><button data-act="payNew" data-kind="monthly" data-p="${esc(p.id)}">Pay</button>${x.personal > 0 ? `<button data-act="donatePersonal" data-p="${esc(p.id)}">Donate into Common Fund</button>` : ''}${!p.userUid && age !== '' && age >= 18 ? '<button data-act="invite">Invite to the app</button>' : ''}</div></div>`; }).join('')}${mems.some(p => !p.userUid && L.ageOn(p.dob) !== '' && L.ageOn(p.dob) >= 18) ? '<p class="xs mute" style="margin:8px 0 0">At 18 a member can have their own login: send them the invite, they sign up, and the Chairman links their login in the family record. Their personal fund then becomes theirs; nothing has to be moved.</p>' : ''}</div>` : ''}
+    ${non.length ? `<div class="card"><h3>Join the fund</h3><p class="sm mute" style="margin-top:0">Only registered members receive full help. Others in the family record can receive limited help.</p>${non.map(p => `<div class="li"><div class="t"><b>${esc(p.fullName)}</b><div class="mute sm">Registration ${rs(allEntries().some(e => !e.cancelled && e.type === 'registration' && e.personId === p.id) ? 0 : L.regFeeFor(c, p))} + ${rs(L.rateFor(c, p, L.ymOf(d)))} a month</div></div><div class="a"><button data-act="payNew" data-kind="join" data-p="${esc(p.id)}">Join</button></div></div>`).join('')}</div>` : ''}
     <div class="grid">
      ${fundsCards()}
      <div class="card"><h3>Members with unpaid dues</h3>${pub.slice(0, 12).map(x => `<div class="li"><div class="t"><b>${esc(x.name)}</b><div class="mute sm">${x.months} month(s) since ${esc(L.fmtMonth(x.since))}</div></div><div class="a num bad">${num(x.amount)}</div></div>`).join('') || '<p class="mute sm">Everybody is up to date.</p>'}${pub.length > 12 ? `<p class="mute xs">and ${pub.length - 12} more</p>` : ''}${S.pubDef?.updatedAt ? `<p class="mute xs" style="margin-bottom:0">Updated ${esc(fmtTime(S.pubDef.updatedAt))}</p>` : ''}</div>
@@ -196,7 +208,7 @@ export function install(ctx) {
      ${field('pyAmt', 'Amount you sent (Rs)', inp('pyAmt', '', 'type="number" min="1" inputmode="numeric"'))}
      <div class="fs">${field('pyM', 'You paid by', `<select id="pyM">${Object.entries(METHOD).map(([k, v]) => opt(k, v)).join('')}</select>`)}${field('pyD', 'Date you paid', inp('pyD', today(), 'type="date"'))}</div>
      <div class="fs">${field('pyT', 'JazzCash / Easypaisa / bank reference (TID)', inp('pyT', '', 'autocomplete="off"'))}${field('pyFrom', 'Sent from (your number / account, optional)', inp('pyFrom', ''))}</div>
-     ${field('pyR', 'Receipt screenshot or photo (recommended)', '<input id="pyR" type="file" accept="image/*">')}<img id="pyPrev" alt="Receipt preview" class="hidden" style="max-width:100%;max-height:220px;border-radius:10px">
+     ${field('pyR', 'Receipt screenshot or photo * (needed for JazzCash, Easypaisa or bank)', '<input id="pyR" type="file" accept="image/*">')}<img id="pyPrev" alt="Receipt preview" class="hidden" style="max-width:100%;max-height:220px;border-radius:10px">
      ${field('pyNote', 'Note (optional)', inp('pyNote', ''))}
      <p class="sm mute" style="margin:0">Your payment is counted only after the Chairman checks it against the account. Wrong or duplicate payments can be rejected.</p>
      <p class="err" id="pyE"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send for verification</button></div></form>`,
@@ -243,7 +255,7 @@ export function install(ctx) {
     } else if (k === 'join' || k === 'monthly') {
       const p = personById($('#pyP').value); if (!p) { plan.html = k === 'join' ? 'Everybody in your record is already a member.' : 'Choose the member.'; plan.err = 'Choose the member.'; return plan; }
       const n = Math.max(1, Math.min(36, Math.round(+$('#pyN').value || 1))); plan.personId = p.id;
-      if (k === 'join') { const cur = L.ymOf(new Date()); plan.months = L.monthsRange(cur, L.addMonths(cur, n - 1)); plan.reg = L.regFeeFor(c, p); }
+      if (k === 'join') { const cur = L.ymOf(new Date()); plan.months = L.monthsRange(cur, L.addMonths(cur, n - 1)); plan.reg = allEntries().some(e => !e.cancelled && e.type === 'registration' && e.personId === p.id) ? 0 : L.regFeeFor(c, p); }
       else plan.months = L.nextMonthsToPay(c, p, allEntries(), n).map(x => x.m);
       const mt = plan.months.reduce((a, m) => a + L.rateFor(c, p, m), 0); plan.min = plan.reg + mt;
       plan.html = `${plan.reg ? `Registration fee <b>${rs(plan.reg)}</b> + ` : ''}${plan.months.length} month(s) <b>${rs(mt)}</b> (${esc(plan.months.length > 3 ? L.fmtMonth(plan.months[0]) + ' – ' + L.fmtMonth(plan.months.at(-1)) : plan.months.map(L.fmtMonth).join(', '))})<br>Total at least <b>${rs(plan.min)}</b>. If you send more, the extra is split the same way: ${Math.round(c.commonPct * 100)}% common fund, the rest your personal fund.`;
@@ -261,7 +273,7 @@ export function install(ctx) {
     if (!(amount > 0)) return err.textContent = 'Enter the amount you sent.';
     if (plan.min && amount < plan.min) return err.textContent = `The amount must be at least ${rs(plan.min)}.`;
     if (plan.kind === 'pool' && !plan.fundId) return err.textContent = 'Choose the special fund.';
-    if (method !== 'cash' && !txn && !rcptImg) return err.textContent = 'Write the transaction ID or attach the receipt picture, so the Chairman can verify the payment.';
+    if (method !== 'cash' && !rcptImg) { $('#pyR')?.classList.add('miss'); $('#pyR')?.focus(); return err.textContent = 'Please attach the receipt picture (screenshot or photo). The amount is counted only after the Chairman checks it.'; }
     const p = personById(plan.personId), fnd = S.funds.find(x => x.id === plan.fundId);
     await dbApi.set('payments', newId('payments'), { uid: uid(), name: S.me.name, kind: plan.kind, personId: p?.id || '', personName: p?.fullName || '', months: plan.months, regFee: plan.reg, lines: plan.lines, amount, fundId: plan.fundId, fundTitle: fnd?.title || '', ...(plan.loanId ? { loanId: plan.loanId } : {}), method, txnId: txn, paidOn: $('#pyD').value || today(), fromAccount: $('#pyFrom').value.trim(), note: $('#pyNote').value.trim(), receiptImg: rcptImg, status: 'pending', createdAt: now(), updatedAt: now() });
     closeDialog(); toast('Sent. You will get a receipt once the Chairman verifies it.');
@@ -499,7 +511,7 @@ export function install(ctx) {
     if (near) l.scrollTop = l.scrollHeight;
   };
   AFTER.chat = () => { const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight; $('#chImg')?.addEventListener('change', sendImage); };
-  const sendMsg = data => dbApi.set('chat', newId('chat'), { uid: uid(), name: S.me.name, createdAt: now(), ...data });
+  const sendMsg = data => dbApi.set('chat', newId('chat'), { uid: uid(), name: S.me.name, createdAt: now(), ...(dbApi.expireIn ? { expireAt: dbApi.expireIn(7) } : {}), ...data });
   FORM.chat = async f => { const t = $('#chText').value.trim(); if (!t) return; await sendMsg({ kind: 'text', text: t }); f.reset(); S.dirtyView = null; };
   async function sendImage(e) {
     const file = e.target.files[0]; if (!file) return;

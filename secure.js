@@ -3,7 +3,7 @@
 // password-protected backups, and the Chairman's Security Center and Backup screens.
 export function installSecure(ctx) {
   const { L, S, VIEWS, AFTER, ACT, FORM, dbApi, authApi, now, newId, $, $$, esc, num, opt, field, inp, fdt, toast, friendly, busy, download, today, openDialog, closeDialog,
-    cfg, uid, isAdmin, superAdmin, userName, render, plain, revive } = ctx;
+    cfg, uid, isAdmin, superAdmin, userName, render, plain, revive, fdate } = ctx;
   const api = {};
   const LS = {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -93,6 +93,8 @@ export function installSecure(ctx) {
 
   /* ---------- password again before sensitive steps ---------- */
   api.askPassword = (why) => new Promise(resolve => {
+    // v9.3: an account made with Google has no password here: confirm with Google instead
+    if (authApi.isGoogle?.()) { if (!window.confirm(why + '\n\nConfirm with your Google account?')) return resolve(false); return authApi.reauthGoogle().then(() => resolve(true), e => { toast(friendly(e)); resolve(false); }); }
     openDialog(`<form data-form="reauth" class="dlg" style="padding:0"><div class="dh"><h3>Confirm it is you</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
       <p class="sm" style="margin:0">${esc(why)}</p>${field('raPass', 'Your account password', inp('raPass', '', 'type="password" autocomplete="current-password" required'))}
       <p class="err" id="raErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Confirm</button></div></form>`);
@@ -113,7 +115,7 @@ export function installSecure(ctx) {
   }
   const pinKey = () => 'pin:' + uid();
   api.pinSet = () => !!LS.get(pinKey(), null);
-  api.lockPrefs = () => LS.get('lock:' + uid(), { after: 1, signOutAfter: 0 });
+  api.lockPrefs = () => LS.get('lock:' + uid(), { after: 1, signOutAfter: isAdmin() ? 30 : 0 });   // v9.3: the Chairman's app signs out after 30 idle minutes unless he chooses otherwise
   api.setLockPrefs = p => LS.set('lock:' + uid(), { ...api.lockPrefs(), ...p });
   api.savePin = async pin => { const salt = Math.random().toString(36).slice(2); LS.set(pinKey(), { salt, h: await pinHash(pin, salt) }); };
   api.removePin = () => LS.del(pinKey());
@@ -218,10 +220,12 @@ export function installSecure(ctx) {
     ${ctx.X().integrityCard?.() || ''}
     <div class="card"><h3>Back up reminder</h3><p class="sm mute" style="margin:6px 0">The Chairman sees a reminder on the Dashboard when a backup is due.</p>
       <select id="bkEvery" aria-label="Back up reminder">${Object.keys(EVERY).map(k => opt(k, { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', off: 'Off' }[k], every)).join('')}</select></div>
+    ${snapsHtml()}
     <div class="card"><h3>Restore</h3><p class="sm mute" style="margin:6px 0">Puts back the records from a backup file (records with the same ID are replaced). You will be asked for your password, and for the backup password if the file has one.</p>
       <label for="restoreFile2">Choose a backup file</label><input id="restoreFile2" type="file" accept=".json,.fwfb,application/json"><p id="bkMsg" class="sm"></p></div>`;
   };
   AFTER.backup = () => {
+    if (!S.snapsLoaded) { S.snapsLoaded = true; dbApi.all('snapshots').then(a => { S.snaps = a.sort((x, y) => (x.id < y.id ? 1 : -1)).slice(0, KEEP_SNAPS); S.lastView = ''; ctx.render?.(); }).catch(() => {}); }
     $('#bkEvery')?.addEventListener('change', async e => { try { await dbApi.merge('system', 'backup', { every: e.target.value }); toast('Saved.'); } catch (x) { toast(friendly(x)); } });
     $('#restoreFile2')?.addEventListener('change', e => { const f = e.target.files[0]; if (f) restoreFile(f); e.target.value = ''; });
   };
@@ -263,6 +267,9 @@ export function installSecure(ctx) {
       const pass = window.prompt('This backup is password protected. Enter the backup password:'); if (!pass) { msg.textContent = 'Restore cancelled.'; return; }
       try { o = JSON.parse(await decryptText(o, pass)); } catch (e) { msg.textContent = 'The backup password is not correct.'; return; }
     }
+    return restoreObj(o, msg);
+  }
+  async function restoreObj(o, msg) {
     o = revive(o);
     if (!(await api.askPassword('Restoring a backup changes the fund records. Please enter your account password.'))) { msg.textContent = 'Restore cancelled.'; return; }
     const typed = window.prompt(`Restore ${o.users?.length || 0} users, ${o.persons?.length || 0} people and ${o.entries?.length || 0} entries from ${String(o.at || '').slice(0, 10)}? Type RESTORE to continue.`);
@@ -278,6 +285,35 @@ export function installSecure(ctx) {
     try { await dbApi.batch(ops); msg.textContent = `Restored ${ops.length} records.`; } catch (e) { msg.textContent = friendly(e); }
   }
 
+
+  /* ---------- v9.3: automatic daily copy inside the database (free, no file needed) ----------
+     Once a day, when the Chairman's app is open, a copy of all the fund's records (text only: no receipt pictures,
+     faces, voice or chat) is saved in 'snapshots', readable only by the Chairman. The last 14 days are kept.
+     It protects against mistakes and deletions in the app. It is not a copy outside Google, so the weekly backup
+     file is still worth keeping too. */
+  const KEEP_SNAPS = 14, PART = 700000;
+  const noPics = o => JSON.parse(JSON.stringify(o, (k, v) => typeof v === 'string' && v.length > 4000 && v.startsWith('data:') ? '' : v));
+  api.autoSnapshot = async () => {
+    if (!isAdmin() || !S.users?.length) return;
+    const day = today(); if (S.snapDone === day) return;
+    try {
+      if (await dbApi.get('snapshots', day)) { S.snapDone = day; return; }
+      const counters = await dbApi.get('counters', 'receipts').catch(() => null), usernames = await dbApi.all('usernames').catch(() => []);
+      const data = noPics(plain({ app: 'family-welfare-fund', version: 3, at: new Date().toISOString(), auto: true, config: S.cfgRaw, counters, users: S.users, usernames, households: S.households, persons: S.persons, entries: S.entries, requests: S.requests, payments: S.payments, notifications: S.notes, polls: S.polls, specialFunds: S.funds }));
+      const text = JSON.stringify(data), n = Math.ceil(text.length / PART);
+      for (let i = 0; i < n; i++) await dbApi.setSub('snapshots', day, 'parts', String(i), { d: text.slice(i * PART, (i + 1) * PART) });
+      await dbApi.set('snapshots', day, { at: now(), parts: n, size: text.length, counts: { entries: S.entries.length, persons: S.persons.length, users: S.users.length, requests: S.requests.length } });
+      S.snapDone = day;
+      const all = (await dbApi.all('snapshots').catch(() => [])).sort((a, b) => (a.id < b.id ? 1 : -1));
+      for (const old of all.slice(KEEP_SNAPS)) { for (let i = 0; i < (old.parts || 1); i++) await dbApi.remove(`snapshots/${old.id}/parts`, String(i)).catch(() => {}); await dbApi.remove('snapshots', old.id).catch(() => {}); }
+      S.snaps = all.slice(0, KEEP_SNAPS);
+    } catch (e) { console.error('daily copy', e); }
+  };
+  const snapsHtml = () => { const L2 = S.snaps || []; return `<div class="card"><h3>Daily automatic copies</h3><p class="sm mute" style="margin:6px 0">Every day the Chairman's app saves a copy of all records by itself (text only, without pictures). The last ${KEEP_SNAPS} days are kept. Use one to undo a mistake.</p>
+    ${L2.length ? L2.map(x => `<div class="li"><div class="t"><b>${esc(fdate(x.id))}</b><div class="mute xs">${num(x.counts?.entries || 0)} <span>entries</span> · ${num(x.counts?.persons || 0)} <span>people</span> · ${num(Math.round((x.size || 0) / 1024))} KB</div></div><div class="a"><button class="sm" data-act="snapRestore" data-id="${esc(x.id)}">Restore</button></div></div>`).join('') : '<p class="mute sm">The first copy is made today while this app is open.</p>'}<p id="snMsg" class="sm"></p></div>`; };
+  ACT.snapRestore = async t => { const id = t.dataset.id, msg = $('#snMsg'); const meta = (S.snaps || []).find(x => x.id === id); if (!meta) return;
+    msg.textContent = 'Reading the copy…'; let text = '';
+    try { for (let i = 0; i < (meta.parts || 1); i++) text += (await dbApi.get(`snapshots/${id}/parts`, String(i)))?.d || ''; await restoreObj(JSON.parse(text), msg); } catch (e) { msg.textContent = 'This copy could not be read. ' + friendly(e); } };
   /* ---------- Security Center (admin) ---------- */
   VIEWS.security = () => {
     const c = cfg(), admins = S.users.filter(u => u.role === 'admin' && u.status === 'approved');

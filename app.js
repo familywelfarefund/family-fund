@@ -40,6 +40,35 @@ const hcode = h => h ? 'H-' + h.id.slice(0, 6).toUpperCase() : '';
 const opt = (v, l, sel) => `<option value="${esc(v)}"${String(v) === String(sel ?? '') ? ' selected' : ''}>${esc(l)}</option>`;
 const field = (id, label, input) => `<div><label for="${id}">${esc(label)}</label>${input}</div>`;
 const inp = (id, val = '', attrs = '') => `<input id="${id}" value="${esc(val)}" ${attrs}>`;
+// v9.3: a date as three lists (day, month, year): an old year is one tap away. The real value stays in a hidden input.
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const dateSel = (id, val = '', fromYear = 1920) => {
+  const [y, m, d] = String(val || '').slice(0, 10).split('-'), Y = new Date().getFullYear(), years = []; for (let k = Y; k >= fromYear; k--) years.push(k);
+  const o = (v, t, cur) => `<option value="${v}"${String(v) === String(cur) && v !== '' ? ' selected' : ''}>${esc(t)}</option>`;
+  return `<input type="hidden" id="${id}" value="${esc(String(val || '').slice(0, 10))}"><div class="dsel" data-for="${id}">
+    <select data-p="d" aria-label="Day">${o('', 'Day')}${Array.from({ length: 31 }, (_, i) => o(String(i + 1).padStart(2, '0'), i + 1, d)).join('')}</select>
+    <select data-p="m" aria-label="Month">${o('', 'Month')}${MONTHS.map((t, i) => o(String(i + 1).padStart(2, '0'), t, m)).join('')}</select>
+    <select data-p="y" aria-label="Year">${o('', 'Year')}${years.map(k => o(k, k, y)).join('')}</select></div>`;
+};
+document.addEventListener('change', ev => {
+  const s = ev.target, box = s?.closest?.('.dsel'); if (box) {
+    const g = k => box.querySelector(`[data-p=${k}]`).value, y = g('y'), m = g('m'); let d = g('d');
+    if (y && m && d) { const last = new Date(+y, +m, 0).getDate(); if (+d > last) { d = String(last).padStart(2, '0'); box.querySelector('[data-p=d]').value = d; } }
+    const h = document.getElementById(box.dataset.for); if (h) h.value = y && m && d ? `${y}-${m}-${d}` : '';
+    box.classList.remove('miss');
+  }
+  if (s?.classList?.contains('miss')) s.classList.remove('miss');
+});
+document.addEventListener('input', ev => { if (ev.target?.classList?.contains('miss')) ev.target.classList.remove('miss'); });
+// marks every empty required field and says which ones; returns true when something is missing
+function markMissing(list, err) {
+  const miss = list.filter(([id]) => { const el = document.getElementById(id); return el && !String(el.value || '').trim(); });
+  for (const [id] of miss) { const el = document.getElementById(id), box = document.querySelector(`.dsel[data-for="${id}"]`); (box || el).classList.add('miss'); }
+  if (!miss.length) return false;
+  const first = document.querySelector(`.dsel[data-for="${miss[0][0]}"] select`) || document.getElementById(miss[0][0]); first?.focus?.(); first?.scrollIntoView?.({ block: 'center' });
+  if (err) err.textContent = `Please fill the marked fields: ${miss.map(x => x[1]).join(', ')}.`;
+  return true;
+}
 
 let toastT;
 function toast(msg) {
@@ -168,9 +197,10 @@ function startData(role, key) {
   S.dataUnsub.push(dbApi.listenDoc('config', 'main', d => { S.cfgRaw = d; L.setTimeMode(cfg().timeMode); schedule(); }, fail));
   sub('specialFunds', null, null, d => { S.funds = d; schedule(); }, fail);
   sub('polls', null, null, d => { S.polls = d; X.watchVotes?.(); schedule(); }, fail);
-  S.dataUnsub.push(dbApi.listenLast('chat', 150, d => { S.chat = d.slice().reverse(); schedule(); }, fail));
+  S.dataUnsub.push(dbApi.listenLast('chat', 150, d => { S.chat = d.slice().reverse().filter(L.chatFresh); schedule(); }, fail));
   const quiet = () => {};
   S.dataUnsub.push(dbApi.listenDoc('chatMeta', 'main', d => { S.chatMeta = d; schedule(); }, quiet));
+  S.dataUnsub.push(dbApi.listenDoc('chatMeta', 'mute', d => { S.chatMute = d; schedule(); }, quiet));
   S.dataUnsub.push(dbApi.listenDoc('chatMeta', 'reads', d => { S.chatReads = d || {}; schedule(); }, quiet));
   S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'directory', d => { S.pubDir = d; schedule(); }, quiet));
   if (dbApi.listenArr) S.dataUnsub.push(dbApi.listenArr('dms', 'members', me, d => { S.dms = d; schedule(); }, quiet));
@@ -180,6 +210,9 @@ function startData(role, key) {
   sub('meetings', 'aud', 'all', d => { S.meetAll = d; schedule(); }, quiet);
   if (dbApi.listenArr) S.dataUnsub.push(dbApi.listenArr('meetings', 'invitees', me, d => { S.meetMine = d; schedule(); }, quiet));
   if (role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor) { sub('meetings', 'aud', 'council', d => { S.meetCouncil = d; schedule(); }, quiet); sub('expenseRequests', null, null, d => { S.expReqs = d; schedule(); }, quiet); sub('kafalat', null, null, d => { S.kafalat = d; X.watchKafalat?.(); schedule(); }, quiet); sub('objections', null, null, d => { S.objections = d; X.watchAppeals?.(); schedule(); }, quiet); sub('programs', null, null, d => { S.programs = d; schedule(); }, quiet); sub('emergencies', null, null, d => { S.emergencies = d; schedule(); }, quiet); sub('caseDocs', null, null, d => { S.caseDocs = d; schedule(); }, quiet); }
+  // v9.3: contact details published by the Chairman's app (Trustees: every member; verification officers: cases being verified)
+  if (role !== 'admin' && S.me?.founder) S.dataUnsub.push(dbApi.listenDoc('contactInfo', 'trustees', d => { S.contacts = d; schedule(); }, quiet));
+  if (role !== 'admin' && (S.me?.founder || S.me?.verifier)) S.dataUnsub.push(dbApi.listenDoc('contactInfo', 'verify', d => { S.vContacts = d; schedule(); }, quiet));
   if (S.me?.verifier && !(role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor)) { sub('requests', null, null, d => { S.cRequests = d; schedule(); }, quiet); sub('caseDocs', null, null, d => { S.caseDocs = d; schedule(); }, quiet); }
   if (!(role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor)) { sub('objections', 'uid', me, d => { S.objections = d; X.watchAppeals?.(); schedule(); }, quiet); if (!S.me?.verifier) sub('caseDocs', 'uid', me, d => { S.caseDocs = d; schedule(); }, quiet); sub('programs', 'uid', me, d => { S.progOwn = d; S.programs = [...d, ...(S.progGuar || []).filter(x => !d.some(y => y.id === x.id))]; schedule(); }, quiet); sub('programs', 'guarantorUid', me, d => { S.progGuar = d; S.programs = [...(S.progOwn || []), ...d.filter(x => !(S.progOwn || []).some(y => y.id === x.id))]; schedule(); }, quiet); }
   // the succession record (who confirmed the Chairman's death); it never names the successor
@@ -237,7 +270,7 @@ let rq = 0; const schedule = () => { if (!rq) rq = requestAnimationFrame(() => {
 addEventListener('hashchange', () => { S.dirtyView = null; document.body.classList.remove('navopen'); render(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('navopen')) document.body.classList.remove('navopen'); });
 const ADMIN_TABS = () => [['dashboard', 'Home'], ['desk', 'My Desk'], ['payments', 'Payments'], ['allrequests', 'Support requests'], ['ledger', 'Ledger'], ['books', 'Books & audit'], ['invoices', 'Invoices'], ['statement', 'Statements'], ['verifytx', 'Verify transaction'], ['familyfunds', 'Family funds'], ['dues', 'Dues'], ['families', 'Families'], ['users', 'Users'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Kids quiz'], ['meet', 'Meetings'], ['expenses', 'Gifts & expenses'], ['reconcile', 'Reconciliation'], ['kafalat', 'Kafalat'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ['founders', 'Trustees & Council'], ['alerts', 'Alerts'], ['reports', 'Reports'], ['rules', 'Rules'], ['settings', 'Fund settings'], ['backup', 'Backup'], ['security', 'Security'], ...(superAdmin() ? [['rights', 'Chairman\'s rights']] : []), '|', ['council', 'Council room'], ['home', 'My account'], ['pay', 'Pay'], ['family', 'My family'], ['requests', 'Case Status'], ['prefs', 'Settings']];
-const memberTabs = () => [['home', 'Home'], ...(X.hasDesk?.() ? [['desk', 'My Desk']] : []), ...(isCouncil() ? [['council', 'Fund overview']] : []), ['pay', 'Pay'], ['invoices', 'My invoices'], ['statement', 'My statement'], ['verifytx', 'Verify transaction'], ['family', 'My family'], ['requests', 'Case Status'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Kids quiz'], ['meet', 'Meetings'], ...(isCouncil() ? [['kafalat', 'Kafalat'], ['expenses', 'Gifts & expenses']] : []), ['founders', 'Trustees & Council'], ['alerts', 'Alerts'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ...(!isCouncil() ? [['fund', 'Fund report']] : []), ...(X.heirCanClaim?.() ? [['rights', 'Chairman\'s rights']] : []), ['rules', 'Rules'], ['prefs', 'Settings']];
+const memberTabs = () => [['home', 'Home'], ...(X.hasDesk?.() ? [['desk', 'My Desk']] : []), ...(isCouncil() ? [['council', 'Fund overview']] : []), ['pay', 'Pay'], ['invoices', 'My invoices'], ['statement', 'My statement'], ['verifytx', 'Verify transaction'], ['family', 'My family'], ['requests', 'Case Status'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Kids quiz'], ['meet', 'Meetings'], ...(isCouncil() ? [['kafalat', 'Kafalat'], ['expenses', 'Gifts & expenses']] : []), ['founders', 'Trustees & Council'], ...(S.me?.founder ? [['contacts', 'Member records']] : []), ['alerts', 'Alerts'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ...(!isCouncil() ? [['fund', 'Fund report']] : []), ...(X.heirCanClaim?.() ? [['rights', 'Chairman\'s rights']] : []), ['rules', 'Rules'], ['prefs', 'Settings']];
 
 // The main head tabs; every section sits in a drop-down under one of them.
 const NAV_GROUPS = (admin, council, founder) => admin ? [
@@ -246,14 +279,14 @@ const NAV_GROUPS = (admin, council, founder) => admin ? [
   ['desk', 'My Desk', '', ['desk', 'allrequests', 'payments', 'kafalat', 'programs', 'appeals', 'expenses', 'meet', 'polls']],
   ['money', 'Money & books', '💰', ['books', 'ledger', 'invoices', 'statement', 'verifytx', 'reconcile', 'dues', 'familyfunds', 'reports', 'pay', 'qurbani']],
   ['family', 'Family', '👪', ['families', 'family', 'board', 'chat', 'quiz', 'founders']],
-  ['admin', 'Chairman\'s office', '⚙️', ['users', 'council', 'settings', 'rules', 'backup', 'security', 'rights', 'prefs']]
+  ['admin', 'Control', '⚙️', ['users', 'council', 'settings', 'rules', 'backup', 'security', 'rights', 'prefs']]
 ] : X.hasDesk?.() ? [
   // officials: My Desk holds all their work, meetings and proposals included
   ['home', 'Home', '🏡', ['home', 'alerts']],
   ['desk', 'My Desk', '', ['desk', 'council', 'kafalat', 'expenses', 'meet', 'polls']],
   ['money', 'Money', '💰', ['pay', 'invoices', 'statement', 'verifytx', 'qurbani', 'fund']],
   ['help', 'Support', '🤝', ['requests', 'programs', 'appeals']],
-  ['family', 'Family', '👪', ['family', 'board', 'chat', 'quiz', 'founders']],
+  ['family', 'Family', '👪', ['family', 'contacts', 'board', 'chat', 'quiz', 'founders']],
   ['more', 'More', '⚙️', ['rules', 'prefs', 'rights']]
 ] : [
   ['home', 'Home', '🏡', ['home', 'alerts']],
@@ -277,9 +310,13 @@ addEventListener('wheel', e => {
   const nav = e.target.closest?.('nav.tabs'); if (!nav || nav.scrollWidth <= nav.clientWidth + 2 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   e.preventDefault(); nav.scrollLeft += (getComputedStyle(nav).direction === 'rtl' ? -1 : 1) * e.deltaY;
 }, { passive: false });
+// v9.3: the announcement bar stays on top while scrolling (under the top bar)
+const syncBars = () => { const t = document.querySelector('header.top'), k = document.getElementById('ticker'), st = document.documentElement.style; st.setProperty('--topH', (t ? t.offsetHeight : 0) + 'px'); st.setProperty('--tkH', (k && !k.hidden ? k.offsetHeight : 0) + 'px'); };
+setInterval(syncBars, 800); addEventListener('resize', syncBars);
 function render() {
   const app = $('#app');
   if (S.dirtyView && S.dirtyView === location.hash.slice(1) && $('#main') && !PATCH[S.dirtyView]) return;
+  if (GAPP) return app.innerHTML = gappScreen();
   if (!S.au) return app.innerHTML = authScreen();
   if (!S.au.emailVerified) return app.innerHTML = verifyScreen();
   if (!S.meLoaded) return app.innerHTML = `<div class="auth"><p class="mute">Loading your account…</p></div>`;
@@ -297,7 +334,7 @@ function render() {
   const focusId = document.activeElement?.id, selStart = document.activeElement?.selectionStart;
   const nAlerts = X.alertCount ? X.alertCount() : 0, nDesk = X.deskCount ? X.deskCount() : 0, ICON = icon;
   const tickerEl = '<div class="ticker" id="ticker" role="region" aria-label="Announcements" hidden></div>';
-  const header = `<header class="top"><button type="button" class="menu" data-act="navMenu" aria-label="All sections">${icon('menu', 22)}</button><img src="logo.svg" alt="" width="30" height="30" style="border-radius:8px"><span class="nm">${esc(c.fundName)}</span><a href="#prefs" class="me" aria-label="Settings">${avatar({ uid: uid(), name: S.me.name }, 30)}<span class="sm">${esc(S.me.name || '')} · ${esc(roleLabel(S.me))}</span></a></header>`;
+  const header = `<header class="top"><button type="button" class="menu" data-act="navMenu" aria-label="All sections">${icon('menu', 22)}</button><img src="logo.svg" alt="" width="30" height="30" style="border-radius:8px"><span class="nm">${esc(c.fundName)}</span><a href="#prefs" class="me" aria-label="Settings">${avatar({ uid: uid(), name: S.me.name }, 30)}<span class="sm">${esc(S.me.name || '')} · ${esc(roleLabel(S.me))}</span></a><button type="button" class="lng" data-act="lang" aria-label="${LANG === 'ur' ? 'English' : 'اردو'}">${LANG === 'ur' ? 'EN' : 'اردو'}</button></header>`;
   const tabLabel = Object.fromEntries(tabs.filter(t => t !== '|').map(t => [t[0], t[1]]));
   const link = k => `<a href="#${k}" data-tab="${k}"><span class="ti" aria-hidden="true">${icon(TAB_ICON_NAME[k] || 'file', 18)}</span><span class="tl">${tabLabel[k]}</span>${k === 'alerts' && nAlerts ? ` <b class="dot">${nAlerts}</b>` : ''}${k === 'desk' && nDesk ? ` <b class="dot">${nDesk}</b>` : ''}</a>`;
   const used = new Set(), groups = NAV_GROUPS(isAdmin(), isCouncil(), !!S.me?.founder).map(([g, label, icon, ks]) => { const list = ks.filter(k => tabLabel[k] && !used.has(k)); list.forEach(k => used.add(k)); return [g, label, icon, list]; });
@@ -346,6 +383,7 @@ function authScreen() {
     ${field('suPass', 'Password (at least 10 characters, letters and numbers)', inp('suPass', '', 'type="password" autocomplete="new-password" required data-pwmeter'))}<div class="pwm" id="suPassMeter" aria-live="polite"></div>
     ${field('suPass2', 'Confirm password', inp('suPass2', '', 'type="password" autocomplete="new-password" required'))}
     </div><p class="err" id="suErr"></p><button class="pri" style="width:100%">Create account</button>
+    <div class="orline"><span>or</span></div><button type="button" class="gbtn" data-act="google"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg> <span>Sign up with Google (Gmail)</span></button>
     <p class="sm" style="margin-bottom:0">Already registered? <a href="#" data-route="signin">Sign in</a></p></form></div>`;
   if (S.route === 'forgot') return `<div class="auth">${brand()}<form class="card" data-form="forgot"><h3>Reset your password</h3><p class="sm mute">Enter your email or User ID. We will send you a link to choose a new password.</p>
     ${field('fgEmail', 'Email or User ID', inp('fgEmail', '', 'autocomplete="username" autocapitalize="none" required'))}<p class="err" id="fgErr"></p>
@@ -354,7 +392,8 @@ function authScreen() {
     ${field('siEmail', 'Email or User ID', inp('siEmail', '', 'autocomplete="username" autocapitalize="none" required'))}
     <div style="margin-top:12px">${field('siPass', 'Password', inp('siPass', '', 'type="password" autocomplete="current-password" required'))}</div>
     <p class="err" id="siErr"></p><button class="pri" style="width:100%">Sign in</button>
-    <div class="row sm" style="justify-content:space-between;margin-top:14px"><a href="#" data-route="forgot">Forgot password?</a><a href="#" data-route="signup">Create account</a></div></form></div>`;
+    <div class="orline"><span>or</span></div><button type="button" class="gbtn" data-act="google"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg> <span>Continue with Google (Gmail)</span></button>
+    <div class="row sm" style="justify-content:space-between;margin-top:14px"><a href="#" data-route="forgot">Forgot password?</a><a href="#" data-route="signup">Create account</a></div></form><p class="sm" style="text-align:center"><a href="get-app.html">📲 Get the app for Android or iPhone</a></p></div>`;
 }
 function verifyScreen() {
   return `<div class="auth">${brand()}<div class="card"><h3>Verify your email</h3><p class="sm">We sent a verification link to <b>${esc(S.au.email)}</b>. Open it (check spam too), then press the button below.</p>
@@ -362,7 +401,7 @@ function verifyScreen() {
 }
 function completeProfileScreen() {
   return `<div class="auth">${brand()}<form class="card" data-form="profile"><h3>Complete your registration</h3><p class="sm mute">Signed in as ${esc(S.au.email)}</p><div class="fs">
-    ${field('cpName', 'Full name', inp('cpName', superAdmin() ? 'Junaid Khan' : ss('suName'), 'required'))}
+    ${field('cpName', 'Full name', inp('cpName', superAdmin() ? 'Junaid Khan' : (ss('suName') || S.au.displayName || ''), 'required'))}
     ${field('cpUid', 'User ID (3–20 letters, numbers, _ or .)', inp('cpUid', ss('suUid'), 'autocapitalize="none" required data-uidcheck'))}<div class="sm" id="cpUidMsg" aria-live="polite" style="margin-top:-6px"></div>
     ${field('cpPhone', 'Mobile number', inp('cpPhone', ss('suPhone'), 'type="tel"'))}
     ${field('cpCnic', 'CNIC number', inp('cpCnic', ss('suCnic'), 'inputmode="numeric" placeholder="xxxxx-xxxxxxx-x" data-cnic'))}
@@ -411,6 +450,36 @@ async function doProfile() {
 
 /* ================= member views ================= */
 const VIEWS = {}, AFTER = {}, PATCH = {}, ACT = {}, FORM = {};
+// v9.3: Google sign-in. In the Android app Google does not allow its sign-in inside the app's own page, so the app opens
+// the phone's browser; there the member signs in with Google and taps "Back to the app". Google's one-time pass travels
+// back locked with a key that only the app holds, and the app signs in with it.
+ACT.google = async () => {
+  const e1 = $('#siErr') || $('#suErr'); if (e1) e1.textContent = '';
+  if (window.FFNative?.googleSignIn) { window.FFNative.googleSignIn(); return; }
+  try { await authApi.google(); } catch (e) { if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') { if (e1) e1.textContent = friendly(e); else toast(friendly(e)); } }
+};
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const gAppKey = async k => crypto.subtle.importKey('raw', unb64u(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
+// in the phone's browser, opened by the app: ?gapp=1#k=KEY&s=STATE
+const GAPP = (() => { try { if (!new URLSearchParams(location.search).has('gapp')) return null; const h = new URLSearchParams(location.hash.slice(1)); const k = h.get('k'), s = h.get('s'); if (!/^[\w-]{43}$/.test(k || '') || !/^[\w-]{16,64}$/.test(s || '')) return null; history.replaceState(null, '', location.pathname + '?gapp=1'); return { k, s }; } catch (e) { return null; } })();
+function gappScreen() {
+  return `<div class="auth">${brand()}<div class="card"><h3>Sign in with Google for the app</h3><p class="sm">Choose your Google account. Then tap <b>Back to the app</b>.</p>
+    <p class="err" id="gaErr"></p><div id="gaBox">${GAPP.back ? `<a class="btn pri" style="width:100%;display:block;text-align:center" href="${esc(GAPP.back)}">Back to the app</a><p class="xs mute">This link works for a few minutes only.</p>` : `<button type="button" class="gbtn" data-act="gappGo"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg> <span>Continue with Google (Gmail)</span></button>`}</div></div></div>`;
+}
+ACT.gappGo = async () => {
+  try { const tok = await authApi.googleIdToken(); if (!tok) throw new Error('No pass from Google');
+    const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await gAppKey(GAPP.k), new TextEncoder().encode(tok));
+    const back = `fwfauth://done?s=${encodeURIComponent(GAPP.s)}&d=${b64u(iv)}.${b64u(ct)}`;
+    GAPP.back = back; render();
+    authApi.signOut().catch(() => {});   // the browser does not stay signed in; only the app does
+  } catch (e) { $('#gaErr').textContent = friendly(e); }
+};
+// in the Android app: the phone's browser hands back the locked pass
+window.__fwfGoogleBack = async (k, d) => {
+  try { const [iv, ct] = String(d).split('.'); const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(iv) }, await gAppKey(k), unb64u(ct));
+    await authApi.withGoogleIdToken(new TextDecoder().decode(pt)); } catch (e) { toast('Google sign-in did not finish. Please try again. ' + friendly(e)); }
+};
 
 function entryRow(e) {
   const t = TYPES[e.type] || { label: e.type, cash: 0 };
@@ -497,8 +566,8 @@ const closeDialog = () => { const d = $('#dlg'); if (d.open) d.close(); };
 function householdForm(h) {
   const isNew = !h; h = h || { name: S.me.name ? S.me.name + ' Family' : '', address: S.me.address || '', city: S.me.city || '', phone: S.me.phone || '' };
   openDialog(`<form data-form="household" data-h="${esc(isNew ? '' : h.id)}" class="dlg" style="padding:0"><div class="dh"><h3>${isNew ? 'New household' : 'Edit household'}</h3><button type="button" data-act="close" aria-label="Close">✕</button></div><div class="fs">
-   ${field('hName', 'Household name', inp('hName', h.name, 'required'))}${field('hPhone', 'Phone', inp('hPhone', h.phone, 'type="tel"'))}
-   ${field('hCity', 'City', inp('hCity', h.city))}${field('hAddr', 'Address', inp('hAddr', h.address))}
+   ${field('hName', 'Household name *', inp('hName', h.name, 'required'))}${field('hPhone', 'Phone', inp('hPhone', h.phone, 'type="tel"'))}
+   ${field('hCity', 'City *', inp('hCity', h.city))}${field('hAddr', 'Address', inp('hAddr', h.address))}
    ${isAdmin() ? field('hOwner', 'Managed by (user)', `<select id="hOwner">${opt('', '— none —', h.ownerUid)}${S.users.filter(u => u.status === 'approved').map(u => opt(u.uid, u.name + ' (' + u.userId + ')', h.ownerUid ?? uid())).join('')}</select>`) : ''}
   </div><p class="err" id="hErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Save</button></div></form>`);
 }
@@ -508,7 +577,7 @@ async function saveHousehold(form) {
   const owner = isAdmin() ? ($('#hOwner')?.value || '') : (old.ownerUid || uid());
   const data = { ...old, name: $('#hName').value.trim(), phone: $('#hPhone').value.trim(), city: $('#hCity').value.trim(), address: $('#hAddr').value.trim(), ownerUid: isNew && !isAdmin() ? uid() : owner, updatedAt: now() };
   delete data.id;
-  if (!data.name) return err.textContent = 'Please enter a name.';
+  if (markMissing([['hName', 'Household name'], ['hCity', 'City']], err)) return;
   if (isNew) Object.assign(data, { createdAt: now(), createdBy: uid(), parentHouseholdId: '', headPersonId: '' });
   const ops = [{ op: 'set', coll: 'households', id: hid, data }];
   if (!isNew && old.ownerUid !== data.ownerUid) for (const p of S.persons.filter(p => p.householdId === hid)) ops.push({ op: 'update', coll: 'persons', id: p.id, data: { ownerUid: data.ownerUid } });
@@ -526,10 +595,10 @@ function personForm(p, hid, asHead, pre) {
   openDialog(`<form data-form="person" data-p="${esc(isNew ? '' : p.id)}" data-h="${esc(hid)}" class="dlg" style="padding:0"><div class="dh"><h3>${isNew ? 'Add family member' : esc(p.fullName)}</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
    <div class="mute sm">${esc(h?.name || '')} ${hcode(h)}${isNew ? '' : ' · ' + pcode(p)}</div>
    ${isNew ? '<p class="sm mute" style="margin:0">You can add a picture after saving.</p>' : `<div class="row">${avatar({ personId: p.id, name: p.fullName }, 64)}<label class="btn sm" style="cursor:pointer">Change picture<input type="file" accept="image/*" hidden data-facefor="${esc(p.id)}"></label>${S.faces[p.id] ? `<button type="button" class="sm" data-act="faceDel" data-p="${esc(p.id)}">Remove picture</button>` : ''}</div>`}<div class="fs">
-   ${field('psName', 'Full name', inp('psName', p.fullName, 'required'))}
-   ${field('psRel', 'Relation to head', `<select id="psRel">${opt('', '')}${L.RELATIONS.map(r => opt(r, r, p.relation)).join('')}</select>`)}
-   ${field('psGender', 'Gender', `<select id="psGender">${opt('', '')}${['Male', 'Female'].map(g => opt(g, g, p.gender)).join('')}</select>`)}
-   ${field('psDob', 'Date of birth', inp('psDob', p.dob, 'type="date"'))}
+   ${field('psName', 'Full name *', inp('psName', p.fullName, 'required'))}
+   ${field('psRel', 'Relation to head *', `<select id="psRel">${opt('', '')}${L.RELATIONS.map(r => opt(r, r, p.relation)).join('')}</select>`)}
+   ${field('psGender', 'Gender *', `<select id="psGender">${opt('', '')}${['Male', 'Female'].map(g => opt(g, g, p.gender)).join('')}</select>`)}
+   ${field('psDob', 'Date of birth *', dateSel('psDob', p.dob))}
    ${field('psIdType', 'ID document', `<select id="psIdType">${['CNIC', 'B-Form', 'None'].map(g => opt(g, g === 'None' ? 'Not issued yet' : g + ' number', p.idType || 'CNIC')).join('')}</select>`)}
    ${field('psId', 'CNIC / B-Form number', inp('psId', p.idNumber, 'inputmode="numeric" placeholder="xxxxx-xxxxxxx-x" data-cnic'))}
    ${field('psFather', 'Father / husband name', inp('psFather', p.fatherHusbandName))}
@@ -537,15 +606,21 @@ function personForm(p, hid, asHead, pre) {
    ${field('psMarried', 'Date of marriage', inp('psMarried', p.marriedOn, 'type="date"'))}
    ${field('psSpouse', 'Spouse name', inp('psSpouse', p.spouseName))}
    ${field('psPhone', 'Mobile number', inp('psPhone', p.phone, 'type="tel"'))}
-   ${field('psStatus', 'Status (decides the monthly amount)', `<select id="psStatus">${opt('', '— choose —', p.status)}${Object.entries(STATUSES).map(([k, v]) => opt(k, v, p.status)).join('')}</select>`)}
+   ${field('psStatus', 'Status (decides the monthly amount) *', `<select id="psStatus">${opt('', '— choose —', p.status)}${Object.entries(STATUSES).map(([k, v]) => opt(k, v, p.status)).join('')}</select>`)}
    ${field('psEdu', 'Designation / education / work', inp('psEdu', p.occupation))}
    ${field('psDeath', 'Date of death (if deceased)', inp('psDeath', p.deathDate, 'type="date"'))}
-   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="psDep"${p.dependent ? ' checked' : ''}> Dependent: this person cannot manage their own account (for example an elderly mother or father), so their fund is kept and managed with this household, like a child's fund until 18</label></div>
+   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="psDep"${p.dependent ? ' checked' : ''}> Dependent: this person cannot manage their own account (for example an elderly mother or father), so their fund is kept and managed with this household, like a child's fund until 18. The monthly amount follows the status: with no income of their own choose "Unemployed" (reduced amount); with a pension or other income choose "Retired".</label></div>
    ${admin ? field('psReg', 'On record since', inp('psReg', p.registeredOn || today(), 'type="date"')) : ''}
    </div>
    ${field('psNotes', 'Notes', `<textarea id="psNotes">${esc(p.notes || '')}</textarea>`)}
    ${isNew ? '' : `<div class="info">${p.isMember ? `<b class="ok">Fund member</b> since ${esc(fdate(p.memberSince))}. Personal fund: <b>${rs(personalOf(p))}</b>.` : `<b>Not a fund member yet.</b> To join: <a href="#pay" data-act="close">Pay › Membership</a> (registration ${rs(L.regFeeFor(cc, p))}, then ${rs(L.rateFor(cc, p, curYm))} per month).`}${p.userUid ? `<br>Linked to account: ${esc(userName(p.userUid) || p.userUid)}` : ''}</div>`}
-   ${admin ? `<div class="info"><label class="chk"><input type="checkbox" id="psMem"${p.isMember ? ' checked' : ''}> Fund member</label><div class="fs" style="margin-top:8px">${field('psSince', 'Member since', inp('psSince', p.memberSince || '', 'type="date"'))}${field('psLink', 'Own login account (an adult uses their own account and fund)', `<select id="psLink">${opt('', '— none —', p.userUid || '')}${linkable.map(u => opt(u.uid, `${u.name} (${u.userId})`, p.userUid || '')).join('')}</select>`)}</div></div>` : ''}
+   ${admin ? (() => { const ageNow = L.ageOn(p.dob), minor = ageNow !== '' && ageNow < 18, showLink = !!p.userUid || !minor;
+      return `<div class="info memsec"><b class="sm">Fund membership (only the Chairman sees this)</b>
+      <label class="chk" style="margin-top:6px"><input type="checkbox" id="psMem"${p.isMember ? ' checked' : ''}> Fund member (pays monthly and has a personal fund)</label>
+      <div class="fs ms-dep" style="margin-top:8px">${field('psSince', 'Member since (the first month they pay for)', inp('psSince', p.memberSince || today(), 'type="date"'))}</div>
+      ${showLink ? `<div class="fs" style="margin-top:8px">${field('psLink', 'Their own login (only for an adult who has signed up in the app)', `<select id="psLink">${opt('', '— none —', p.userUid || '')}${linkable.map(u => opt(u.uid, `${u.name} (${u.userId})`, p.userUid || '')).join('')}</select>`)}<p class="xs mute" style="margin:4px 0 0">Choosing their login gives them this record and its personal fund. Nothing is moved: the money already belongs to this person.</p></div>`
+        : `<input type="hidden" id="psLink" value=""><p class="xs mute" style="margin:8px 0 0">Under 18: the family head looks after this record. At 18 they can sign up in the app; then choose their login here and the record and personal fund become theirs.</p>`}
+      ${isNew ? '' : `<div class="fs" style="margin-top:8px">${field('psHH', 'Household that looks after this person', `<select id="psHH">${S.households.map(x => opt(x.id, x.name || x.id, p.householdId)).join('')}</select>`)}<p class="xs mute" style="margin:4px 0 0">To put an elder in a son's or daughter's care: choose that household, set their relation (for example Father), tick Dependent and choose "— none —" as their login. Their personal fund stays theirs (for help and for mirath); only who looks after it changes.</p></div>`}</div>`; })() : ''}
    ${admin ? `<label class="chk"><input type="checkbox" id="psVer"${p.verified || isNew ? ' checked' : ''}> Record verified by admin</label>` : '<p class="sm mute" style="margin:0">After you save, the Chairman will verify these details.</p>'}
    <div class="info hidden" id="psInfo"></div>
    ${!isNew ? personHistory(p) : ''}
@@ -578,10 +653,13 @@ async function savePerson(form) {
     idType, idNumber, fatherHusbandName: $('#psFather').value.trim(), maritalStatus: $('#psMarital').value, marriedOn: $('#psMarried').value,
     spouseName: $('#psSpouse').value.trim(), phone: $('#psPhone').value.trim(), status: $('#psStatus').value, dependent: $('#psDep').checked, occupation: $('#psEdu').value.trim(), deathDate: $('#psDeath').value, notes: $('#psNotes').value.trim(),
   };
-  if (!d.fullName) return err.textContent = 'Please enter the full name.';
-  if (!d.relation) return err.textContent = 'Please choose the relation.';
-  if (!d.gender) return err.textContent = 'Please choose the gender.';
+  // v9.3: nothing is saved until every required field is filled; the missing ones are marked
+  if (markMissing([['psName', 'Full name'], ['psRel', 'Relation'], ['psGender', 'Gender'], ['psDob', 'Date of birth'], ['psStatus', 'Status']], err)) return;
+  if (d.idType !== 'None' && !idNumber && markMissing([['psId', idType + ' number']], err)) return;
   if (!d.status && L.isAdultNow({ dob: d.dob })) return err.textContent = 'Please choose the status (it decides the monthly amount).';
+  if (d.dob && !L.parseISO(d.dob)) return err.textContent = 'Please write the date of birth as day/month/year, for example 15/04/2012.';
+  if (d.status === 'child' && !d.dob) return err.textContent = 'Please add the date of birth for a child under 18.';
+  if (d.status === 'child' && L.isAdultNow({ dob: d.dob })) return err.textContent = 'This date of birth is 18 or older. Please choose another status, for example Student.';
   // the head of every household is its male member (husband or father). Only where the household has no living adult man
   // (for example a widow's household) can a woman be its head: the eldest adult woman by default, or whoever the Chairman sets.
   if (d.relation === 'Head' && d.gender === 'Female' && !d.deathDate) {
@@ -602,6 +680,12 @@ async function savePerson(form) {
     base.verified = $('#psVer').checked; if (base.verified && (!old || !old.verified)) { base.verifiedBy = uid(); base.verifiedAt = today(); } base.registeredOn = $('#psReg').value || base.registeredOn;
     base.isMember = $('#psMem').checked; base.memberSince = base.isMember ? ($('#psSince').value || base.memberSince || today()) : '';
     base.userUid = $('#psLink').value || '';
+    const mv = $('#psHH')?.value;
+    if (old && mv && mv !== hid) {
+      const nh = hhById(mv); if (!nh) return err.textContent = 'This household was not found.';
+      if (base.relation === 'Head' && S.persons.some(x => x.householdId === mv && x.relation === 'Head' && !x.deathDate && x.id !== pid0)) return err.textContent = `${nh.name} already has a Head. Choose this person's relation there (for example Father or Mother).`;
+      base.householdId = mv; base.ownerUid = nh.ownerUid || base.ownerUid;
+    }
   } else base.verified = false;
   const ops = [];
   let msg = 'Saved.';
@@ -919,6 +1003,25 @@ async function rejectReq(id) {
 
 /* ================= admin: families ================= */
 const FS = { q: '', only: '' };
+// v9.3: the Trustees' read-only list of every member's phone and address (no CNIC), published by the Chairman's app
+VIEWS.contacts = () => {
+  if (!S.me?.founder || isAdmin()) return '<div class="card"><p class="mute">Only the Trustees see this list.</p></div>';
+  const q = (S.ctQ || '').toLowerCase(), all = S.contacts?.list || [];
+  const list = all.filter(c => !q || [c.name, c.household, c.phone, c.city, c.address].join(' ').toLowerCase().includes(q));
+  const Y = String(new Date().getFullYear()), giv = c => { let tot = 0, yr = 0, n = 0; for (const e of ctRows(c)) { if (e.amount <= 0 || !GIVE_T.includes(e.type)) continue; tot += e.amount; n++; if (String(e.date).startsWith(Y)) yr += e.amount; } return { tot, yr, n }; };
+  return `<div class="card"><h2>Member records</h2><p class="mute sm">Phone, address and what each member has given, for the Trustees only (read only). To change a detail, ask the Chairman or the member.</p>
+    <input id="ctQ" type="search" placeholder="Search by name, phone or city" aria-label="Search contacts" value="${esc(S.ctQ || '')}"></div>
+   <div class="card" id="ctList">${list.map(c => `<div class="li"><div class="t"><b>${esc(c.name)}</b>${c.relation ? ` <span class="mute xs">${esc(c.relation)}</span>` : ''}${c.household ? `<div class="mute xs">${esc(c.household)}</div>` : ''}<div class="sm">🏠 ${esc([c.address, c.city].filter(Boolean).join(', ') || '—')}</div>${(g => g.n ? `<div class="sm">💚 <span>Given</span> ${rs(g.tot)} · <span>this year</span> ${rs(g.yr)} <button type="button" class="sm" data-act="ctRec" data-id="${esc(c.id)}">📄 <span>Record</span></button></div>` : '<div class="xs mute">Nothing given yet</div>')(giv(c))}</div><div class="a">${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone.replace(/[^0-9+]/g, ''))}">📞 ${esc(c.phone)}</a>` : '<span class="mute xs">No phone</span>'}</div></div>`).join('') || `<p class="mute">${all.length ? 'Nobody matches.' : 'The list will appear here after the Chairman opens the app.'}</p>`}</div>`;
+};
+// what a member has given: their own entries (by person) and gifts in their own name (by user)
+const GIVE_T = ['monthly', 'registration', 'founderFee', 'votingFee', 'donation', 'endowment', 'persDonate', 'opening'];
+const ctRows = c => (S.cEntries || []).filter(e => !e.cancelled && (e.personId === c.id || (c.uid && e.uid === c.uid && !e.personId)));
+ACT.ctRec = t => { const c = (S.contacts?.list || []).find(x => x.id === t.dataset.id); if (!c) return;
+  const rows = ctRows(c).filter(e => GIVE_T.includes(e.type) && e.amount > 0).sort((a, b) => (a.date < b.date ? 1 : -1));
+  openDialog(`<div class="dh"><h3>${esc(c.name)}: <span>what they gave</span></h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+    ${rows.map(e => `<div class="li"><div class="t">${esc(L.TYPES[e.type]?.label || e.type)}<div class="mute xs">${esc(fdate(e.date))}${e.receiptNo ? ' · ' + esc(e.receiptNo) : ''}${(e.forMonths || []).length ? ' · ' + esc(e.forMonths.join(', ')) : ''}</div></div><div class="a num">${num(e.amount)}</div></div>`).join('') || '<p class="mute">Nothing yet.</p>'}
+    <p class="sm"><b><span>Total</span>: ${rs(rows.reduce((a, e) => a + e.amount, 0))}</b></p>`); };
+AFTER.contacts = () => { $('#ctQ')?.addEventListener('input', e => { S.ctQ = e.target.value; const p = e.target.selectionStart; S.lastView = ''; render(); const n = $('#ctQ'); n?.focus(); try { n?.setSelectionRange(p, p); } catch (x) {} }); };
 VIEWS.families = () => {
   const q = FS.q.toLowerCase();
   const match = p => !q || [p.fullName, p.fatherHusbandName, p.idNumber, pcode(p), p.phone].join(' ').toLowerCase().includes(q);
@@ -1100,13 +1203,13 @@ VIEWS.settings = () => {
    <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sCYon"${c.councilYearlyOn !== false ? ' checked' : ''}> Titles by yearly gift are on</label></div>
    ${field('sVF', 'Council Member: gives to the common fund in a year (Rs)', inp('sVF', c.votingFee, 'type="number" min="0"'))}
    ${field('sAY', 'Advisor: gives to the common fund in a year (Rs)', inp('sAY', c.advisorYearly, 'type="number" min="0"'))}
-   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sAV"${c.advisorsVote ? ' checked' : ''}> Advisors vote too (off: they give opinions only)</label></div></div>
+   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sAV"${c.advisorsVote ? ' checked' : ''}> Advisors vote too (off: they give opinions only)</label></div><div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sCV"${c.councilVotes ? ' checked' : ''}> Council Members vote too (off: they give advice and an amount; the Trustees vote)</label></div></div>
    <h3 style="margin:20px 0 8px">🔎 Verification</h3>
    ${(X.verifierCount?.() || 0) < 2 ? `<div class="banner sm">⚠️ <span>There should be at least 2 Verification Officers; now there are</span> ${X.verifierCount?.() || 0}. <span>Tick "Verification Officer" for a person under Users.</span></div>` : ''}
    <div class="fs">${field('sVN', 'Officers who must verify each case', `<select id="sVN">${opt('1', 'One officer is enough', String(c.verifyNeed || 1))}${opt('2', 'Two officers', String(c.verifyNeed || 1))}</select>`)}</div>
    <h3 style="margin:16px 0 8px">🦷 Not paid from the common fund</h3><div class="row" style="flex-wrap:wrap;gap:10px">${Object.entries(L.MED_TYPES).map(([k, v]) => `<label class="chk"><input type="checkbox" data-mx="${k}"${(c.medExcluded || []).includes(k) ? ' checked' : ''}> ${esc(v)}</label>`).join('')}</div><p class="sm mute" style="margin-top:4px">Ticked kinds of medical care are paid only from the member's own savings. You, as Chairman, can still decide otherwise on a file.</p>
    <h3 style="margin:16px 0 8px">⏰ Time for each stage (days)</h3><p class="sm mute" style="margin-top:0">When a stage's time is up, the file moves on by itself. A death or a patient in the ICU goes straight to the Chairman; a wedding or an operation date shortens these days.</p><div class="fs">
-   ${field('sSdV', 'Verification', inp('sSdV', c.stageDays.verify, 'type="number" min="0.25" step="0.25"'))}${field('sSdR', 'Recommendation', inp('sSdR', c.stageDays.review, 'type="number" min="0.25" step="0.25"'))}${field('sSdO', 'Voting', inp('sSdO', c.stageDays.vote, 'type="number" min="0.25" step="0.25"'))}${field('sSdC', "Chairman's decision", inp('sSdC', c.stageDays.chair, 'type="number" min="0.25" step="0.25"'))}
+   ${field('sSdV', 'Verification', inp('sSdV', c.stageDays.verify, 'type="number" min="0.25" step="0.25"'))}${field('sSdA', 'Advisors\' remarks', inp('sSdA', c.stageDays.advise ?? 2, 'type="number" min="0.25" step="0.25"'))}${field('sSdR', 'Council Members\' advice', inp('sSdR', c.stageDays.review, 'type="number" min="0.25" step="0.25"'))}${field('sSdO', 'Voting', inp('sSdO', c.stageDays.vote, 'type="number" min="0.25" step="0.25"'))}${field('sSdC', "Chairman's decision", inp('sSdC', c.stageDays.chair, 'type="number" min="0.25" step="0.25"'))}
    ${field('sMLd', 'Marriage: approve this many days before the wedding', inp('sMLd', c.marriageLeadDays, 'type="number" min="0"'))}${field('sOLd', 'Operation: approve this many days before', inp('sOLd', c.opLeadDays, 'type="number" min="0"'))}</div>
    <p class="sm mute" style="margin-top:0">Verification Officers check each case first. If none is free of a conflict, an Advisor verifies, then a Council Member, then a Trustee.</p>
    <h3 style="margin:20px 0 8px">🔑 Authority of each rank on a file</h3>
@@ -1117,7 +1220,7 @@ VIEWS.settings = () => {
    ${field('sScM', 'Largest scholarship a year (Rs)', inp('sScM', c.scholarMax, 'type="number" min="0"'))}${field('sScR', 'Largest result reward (Rs)', inp('sScR', c.scholarRewardMax, 'type="number" min="0"'))}${field('sPgM', 'Scholarships at most a month (Rs)', inp('sPgM', c.progMonthly, 'type="number" min="0"'))}${field('sPgK', 'Kept for death and medical help (% of the help pool)', inp('sPgK', Math.round(c.progKeepPct * 100), 'type="number" min="0" max="100"'))}
    ${field('sEmL', 'Usual emergency release (Rs; above it the Chairman is only warned)', inp('sEmL', c.emergencyLimit, 'type="number" min="0"'))}</div>
    <h3 style="margin:20px 0 8px">Gifts and expenses</h3><div class="fs">${field('sExM', 'Start only once the common fund holds (Rs)', inp('sExM', c.expenseFundMin ?? 5000000, 'type="number" min="0"'))}${field('sExT', 'A claim above this needs an official\'s approval too (Rs)', inp('sExT', c.expTwoAbove ?? 25000, 'type="number" min="0"'))}</div>
-   <h3 style="margin:20px 0 8px">Invoices</h3><div class="fs"><div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sInv"${c.autoInvoices !== false ? ' checked' : ''}> Make invoices automatically (joining and monthly)</label></div>${field('sInD', 'A joining invoice is due after (days)', inp('sInD', c.invoiceDays ?? 15, 'type="number" min="1" max="90"'))}</div>
+   <h3 style="margin:20px 0 8px">Invoices</h3><div class="fs"><div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sInv"${c.autoInvoices !== false ? ' checked' : ''}> Make invoices automatically (joining and monthly)</label></div>${field('sInD', 'A joining invoice is due after (days)', inp('sInD', c.invoiceDays ?? 15, 'type="number" min="1" max="90"'))}${field('sInS', 'Invoices and monthly dues start from (launch month)', inp('sInS', c.invoiceStart || '', 'type="month"'))}</div>
    <h3 style="margin:20px 0 8px">Trustee offer at the start</h3><div class="fs">
    <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sTO"${c.trusteeOfferOn !== false ? ' checked' : ''}> Trustee offer is on (announcement on Home and the news strip)</label></div>
    ${field('sTL', 'Launch date of the offer', inp('sTL', c.trusteeLaunch || c.startDate, 'type="date"'))}
@@ -1156,13 +1259,13 @@ async function saveSettings() {
     founderFee: Math.max(0, n('sFF', 100000)), votingFee: Math.max(0, n('sVF', 200000)), bigDonation: Math.max(0, n('sBD', 25000)), maxOverdueMonths: Math.max(0, n('sMO', 2)), reducedStatuses: $$('[data-red]').filter(i => i.checked).map(i => i.dataset.red),
     defaultInflation: n('sInfl', c.defaultInflation * 100) / 100, reservePct: pct('sRes', 30), budgetPct: pct('sBud', 75), maxHelpsPerHousehold: Math.max(1, n('sMax', 2)), nonMemberFactor: pct('sNM', 25),
     openingReserve: n('sOR', 0), openingPool: n('sOP', 0), inflation: { ...c.inflation }, occasions: {}, updatedAt: now(), updatedBy: uid(),
-    yearCapPct: pct('sCap', 30), protectPct: Math.min(0.9, pct('sProt', 20)), voteAbove: Math.max(0, n('sVote', 100000)), outsideMax: Math.max(0, n('sOut', 0)), councilYearly: c.councilYearly, councilYearlyOn: $('#sCYon').checked, advisorYearly: Math.max(0, n('sAY', 100000)), advisorsVote: $('#sAV').checked, putUpRequired: $('#sPU').checked, quizOn: $('#sQz').checked, quizCount: Math.min(20, Math.max(3, n('sQzN', 10))), quizPrizes: [], quizBudget: 0,
+    yearCapPct: pct('sCap', 30), protectPct: Math.min(0.9, pct('sProt', 20)), voteAbove: Math.max(0, n('sVote', 100000)), outsideMax: Math.max(0, n('sOut', 0)), councilYearly: c.councilYearly, councilYearlyOn: $('#sCYon').checked, advisorYearly: Math.max(0, n('sAY', 100000)), advisorsVote: $('#sAV').checked, councilVotes: $('#sCV').checked, putUpRequired: $('#sPU').checked, quizOn: $('#sQz').checked, quizCount: Math.min(20, Math.max(3, n('sQzN', 10))), quizPrizes: [], quizBudget: 0,
     quizMinAge: Math.max(3, +($('#sQzA').value.split(/[,،]/)[0] || 5) || 5), quizMaxAge: Math.min(17, +($('#sQzA').value.split(/[,،]/)[1] || 17) || 17), quizOwn: textToOwn($('#sQzC').value, c), quizCustom: '', quizSeconds: Math.min(60, Math.max(8, n('sQzS', 20))),
     verifyNeed: +($('#sVN')?.value || 1) === 2 ? 2 : 1, medExcluded: $$('[data-mx]').filter(x => x.checked).map(x => x.dataset.mx),
-    stageDays: { verify: Math.max(0.25, n('sSdV', 3)), review: Math.max(0.25, n('sSdR', 3)), vote: Math.max(0.25, n('sSdO', 5)), chair: Math.max(0.25, n('sSdC', 7)) }, marriageLeadDays: Math.max(0, n('sMLd', 75)), opLeadDays: Math.max(0, n('sOLd', 3)),
+    stageDays: { verify: Math.max(0.25, n('sSdV', 3)), advise: Math.max(0.25, n('sSdA', 2)), review: Math.max(0.25, n('sSdR', 3)), vote: Math.max(0.25, n('sSdO', 5)), chair: Math.max(0.25, n('sSdC', 7)) }, marriageLeadDays: Math.max(0, n('sMLd', 75)), opLeadDays: Math.max(0, n('sOLd', 3)),
     authority: { advisor: Math.min(100, Math.max(0, n('sAuA', 10))), council: Math.min(100, Math.max(0, n('sAuC', 20))), trustee: Math.min(100, Math.max(0, n('sAuT', 30))) },
     loanFundMin: Math.max(0, n('sLFM', 5000000)), loanMin: Math.max(0, n('sLMin', 200000)), loanMax: Math.max(n('sLMin', 200000), n('sLMax', 500000)), loanMaxMonths: Math.min(120, Math.max(1, n('sLMo', 24))),
-    scholarMax: Math.max(0, n('sScM', 100000)), scholarRewardMax: Math.max(0, n('sScR', 10000)), progMonthly: Math.max(0, n('sPgM', 100000)), progKeepPct: pct('sPgK', 50), emergencyLimit: Math.max(0, n('sEmL', 50000)), autoInvoices: $('#sInv') ? $('#sInv').checked : true, expenseFundMin: Math.max(0, n('sExM', 5000000)), expTwoAbove: Math.max(0, n('sExT', 25000)), invoiceDays: Math.min(90, Math.max(1, n('sInD', 15))),
+    scholarMax: Math.max(0, n('sScM', 100000)), scholarRewardMax: Math.max(0, n('sScR', 10000)), progMonthly: Math.max(0, n('sPgM', 100000)), progKeepPct: pct('sPgK', 50), emergencyLimit: Math.max(0, n('sEmL', 50000)), invoiceStart: /^\d{4}-\d{2}$/.test($('#sInS')?.value || '') ? $('#sInS').value : '', autoInvoices: $('#sInv') ? $('#sInv').checked : true, expenseFundMin: Math.max(0, n('sExM', 5000000)), expTwoAbove: Math.max(0, n('sExT', 25000)), invoiceDays: Math.min(90, Math.max(1, n('sInD', 15))),
     cakeOn: $('#sCk').checked, cakeAmount: Math.max(0, n('sCkA', 2000)), cakeDaysBefore: Math.min(14, Math.max(0, n('sCkD', 3))),
     trusteeOfferOn: $('#sTO').checked, trusteeLaunch: /^\d{4}-\d{2}-\d{2}$/.test($('#sTL').value) ? $('#sTL').value : '', trusteeMonths: Math.min(60, Math.max(1, n('sTMo', 6))),
     rankColors: L.RANKS.map((x, i) => /^#[0-9a-f]{6}$/i.test($('#sRC' + i).value) ? $('#sRC' + i).value : c.rankColors[i]), chatPriv: Object.fromEntries(Object.keys(L.CHAT_PRIV).map(k => [k, Math.min(7, Math.max(0, +$('#sCP_' + k).value || 0))])), voteAll: $('#sVA').checked, famScope: $('#sFS').value === 'all' ? 'all' : 'close', commonForPersonal: $('#sCFP').checked,
@@ -1236,7 +1339,7 @@ document.addEventListener('click', async ev => {
     }
     if (a === 'editHousehold') return householdForm(hhById(t.dataset.h));
     if (a === 'addPerson') { const h = hhById(t.dataset.h); const hasHead = S.persons.some(p => p.householdId === h.id && p.relation === 'Head'); return personForm(null, h.id, !hasHead && h.ownerUid === uid()); }
-    if (a === 'addParent') { const h = hhById(t.dataset.h); return personForm(null, h.id, false, { relation: 'Father', dependent: true, idType: 'CNIC', maritalStatus: 'Married', status: 'retired', registeredOn: today() }); }
+    if (a === 'addParent') { const h = hhById(t.dataset.h); return personForm(null, h.id, false, { relation: 'Father', dependent: true, idType: 'CNIC', maritalStatus: 'Married', status: '', registeredOn: today() }); }
     if (a === 'lang') return setLang(LANG === 'ur' ? 'en' : 'ur');
     if (a === 'newRequest') return X.requestForm ? X.requestForm() : requestForm();
     if (a === 'receivedOk') { if (!confirmLocal('Confirm that the money has reached you?')) return; await dbApi.update('requests', t.dataset.r, { receivedAt: now(), updatedAt: now() }); return toast('JazakAllah. The Chairman can see that it arrived.'); }

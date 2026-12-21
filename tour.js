@@ -8,6 +8,9 @@ import { icon } from './icons.js';
 //  - Tours: a short guide for each role (member, Advisor, Council Member, Trustee, Chairman): why the fund exists, how
 //    they benefit, what powers they have and where each thing is. Shown after the intro, replayable from Rules & help.
 const SCENES = [
+  // v9.3: what the fund is and why it was made, first
+  { i: '🏛️', ur: 'خاندانی فلاحی فنڈ میں خوش آمدید: یہ ہمارے خاندان کا اپنا فنڈ ہے، تاکہ شادی، بیماری یا وفات کے وقت کوئی اکیلا نہ ہو۔', en: 'Welcome to the Family Welfare Fund: our family\'s own fund, so that no one of us faces a wedding, an illness or a death alone.' },
+  { i: '🤝', ur: 'جنید خان نے بانی ٹرسٹیز، اپنی دو بہنوں، خالہ اور ایک کزن، کے ساتھ اسے شروع کیا: خاندان کے ہر گھرانے کے لیے، آنے والی نسلوں تک۔', en: 'It was started by Junaid Khan with the founding Trustees, his two sisters, his khala and a cousin: for every household of our family, for generations to come.' },
   { i: '🌳', ur: 'خاندان ایک درخت کی طرح ہے۔ جڑیں مضبوط ہوں تو ہر شاخ ہری رہتی ہے۔', en: 'A family is like a tree. When the roots are strong, every branch stays green.' },
   { i: '🌦️', ur: 'زندگی میں خوشیاں بھی آتی ہیں اور آزمائشیں بھی: شادی، بیماری، اور کسی اپنے کا بچھڑ جانا۔', en: 'Life brings joys and trials: weddings, illness, and losing someone we love.' },
   { i: '🤲', ur: 'مشکل وقت کا سب سے بڑا دکھ اکیلا ہونا ہے۔ کوئی ہاتھ تھام لے تو بوجھ آدھا ہو جاتا ہے۔', en: 'The hardest part of a difficult time is being alone. When someone holds your hand, the load is halved.' },
@@ -59,7 +62,7 @@ const ROLE = {
 
 export function installTour(ctx) {
   const { S, ACT, VIEWS, dbApi, esc, uid, superAdmin, isAdmin, cfg, LANG, toast, now, field, inp } = ctx;
-  const api = {}, ur = LANG === 'ur';
+  const api = {}; let ur = LANG === 'ur';
   const roleKey = () => superAdmin() ? 'chair' : S.me?.founder ? 'trustee' : (S.me?.voting && !S.me?.lapsed) || S.me?.title === 'council' ? 'council' : S.me?.advisor ? 'advisor' : 'member';
   const seenKey = k => `fwf${k}:${uid()}`;
   const seen = k => { try { return localStorage.getItem(seenKey(k)) === '1' || (k === 'Intro' && (S.me?.tourSeen || 0) >= 1) || (k === 'Tour' && (S.me?.tourSeen || 0) >= 2); } catch (e) { return false; } };
@@ -73,29 +76,33 @@ export function installTour(ctx) {
   api.playIntro = (then) => {
     const d = host(), c = cfg(), vid = String(c.introVideo || '').trim();
     stopVoice(); clearTimeout(api._t);
-    const done = () => { stopVoice(); clearTimeout(api._t); if (d.open) d.close(); mark('Intro'); then?.(); ctx.render(); };
+    // v9.3: the first time, the intro cannot be skipped or closed; each scene can be moved on after a few seconds
+    const first = !seen('Intro'); let fin = false; d.oncancel = e => { if (first) e.preventDefault(); };
+    d.onclose = () => { if (first && !fin) setTimeout(() => { if (!d.open) d.showModal(); }, 50); };   // the phone's Back button cannot close it the first time
+    const done = () => { fin = true; stopVoice(); clearTimeout(api._t); d.oncancel = null; d.onclose = null; if (d.open) d.close(); mark('Intro'); then?.(); ctx.render(); };
     if (vid && /^https:\/\//.test(vid)) {   // the Chairman's own video
       const id = ytId(vid);
-      d.innerHTML = `<div class="intro iv">${id ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0" allow="autoplay; encrypted-media" allowfullscreen title="Intro"></iframe>` : `<video src="${esc(vid)}" controls autoplay playsinline></video>`}<div class="row"><button class="pri" data-x="skip">${ur ? 'آگے بڑھیں' : 'Continue'}</button></div></div>`;
-      d.querySelector('[data-x=skip]').onclick = done; if (!d.open) d.showModal(); return;
+      d.innerHTML = `<div class="intro iv">${id ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0" allow="autoplay; encrypted-media" allowfullscreen title="Intro"></iframe>` : `<video src="${esc(vid)}" controls autoplay playsinline></video>`}<div class="row"><button class="pri" data-x="skip"${first ? ' disabled' : ''}>${ur ? 'آگے بڑھیں' : 'Continue'}</button></div></div>`;
+      const cb = d.querySelector('[data-x=skip]'); cb.onclick = done; if (first) setTimeout(() => { cb.disabled = false; }, 30000); if (!d.open) d.showModal(); return;
     }
     // Each scene moves on only when its narration has really finished. Chrome cuts long speech after ~15 seconds and
     // fires a late "end" from the sentence it was cancelled on, so every scene speaks sentence by sentence and ignores
     // any event that belongs to an earlier scene. With no voice, a scene stays for the time it takes to read it.
-    const ICONS = ['tree', 'calendar', 'hand', 'book', 'coins', 'house', 'lock', 'graduation', 'users', 'star'];
+    const ICONS = ['shield', 'users', 'tree', 'calendar', 'hand', 'book', 'coins', 'house', 'lock', 'graduation', 'users', 'star'];
     let i = 0, muted = false, paused = false, token = 0, keep = [];
     const readMs = s => Math.max(6500, String(s.en || '').split(/\s+/).length * 420 + 2500);
     const draw = () => {
       const s = SCENES[i], n = SCENES.length;
       d.innerHTML = `<div class="intro v9"><div class="aurora" aria-hidden="true"></div>
-        <div class="in-top"><span class="in-brand">${icon('shield', 16)} Family Welfare Fund</span><span class="in-step">${i + 1} / ${n}</span></div>
+        <div class="in-top"><span class="in-brand">${icon('shield', 16)} Family Welfare Fund</span><span class="in-step"><button type="button" class="in-lang" data-x="lang" aria-label="Language">${ur ? 'EN' : 'اردو'}</button> ${i + 1} / ${n}</span></div>
         <div class="scene" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${n}"><div class="in-ic" aria-hidden="true"><span class="ring"></span>${icon(ICONS[i] || 'star', 44)}</div>
-          <p class="in-cap">${esc(s.en)}</p>${s.noVoice ? '<p class="in-note">Shown as text: a verse is never read by a computer voice.</p>' : ''}</div>
+          <p class="in-cap"${ur ? ' lang="ur" dir="rtl"' : ''}>${esc(ur ? s.ur : s.en)}</p>${s.noVoice ? '<p class="in-note">Shown as text: a verse is never read by a computer voice.</p>' : ''}</div>
         <div class="in-dots" aria-hidden="true">${SCENES.map((_, k) => `<i class="${k < i ? 'done' : k === i ? 'on' : ''}"></i>`).join('')}</div>
-        <div class="in-ctl"><button data-x="mute" aria-label="${muted ? 'Sound on' : 'Sound off'}" title="Sound">${muted ? '🔇' : '🔊'}</button><button data-x="prev" aria-label="Back">‹</button><button data-x="pause" aria-label="${paused ? 'Play' : 'Pause'}">${paused ? '▶' : '❚❚'}</button><button data-x="next" aria-label="Next">›</button><button class="skip" data-x="skip">${i === n - 1 ? 'Start' : 'Skip'}</button></div>
+        <div class="in-ctl"><button data-x="mute" aria-label="${muted ? 'Sound on' : 'Sound off'}" title="Sound">${muted ? '🔇' : '🔊'}</button><button data-x="prev" aria-label="Back">‹</button><button data-x="pause" aria-label="${paused ? 'Play' : 'Pause'}">${paused ? '▶' : '❚❚'}</button><button data-x="next" aria-label="Next">›</button>${first && i < n - 1 ? '' : `<button class="skip" data-x="skip">${i === n - 1 ? (ur ? 'شروع کریں' : 'Start') : (ur ? 'چھوڑیں' : 'Skip')}</button>`}</div>
         ${api._noVoice ? '<p class="in-nv">This device has no voice for reading aloud, so the words are shown without sound.</p>' : ''}</div>`;
-      d.querySelector('[data-x=skip]').onclick = done;
-      d.querySelector('[data-x=next]').onclick = () => go(1); d.querySelector('[data-x=prev]').onclick = () => go(-1);
+      const sk = d.querySelector('[data-x=skip]'); if (sk) sk.onclick = done;
+      d.querySelector('[data-x=lang]').onclick = () => { ur = !ur; draw(); };
+      const nx = d.querySelector('[data-x=next]'); nx.onclick = () => go(1); if (first) { nx.disabled = true; setTimeout(() => { nx.disabled = false; }, 3000); } d.querySelector('[data-x=prev]').onclick = () => go(-1);
       d.querySelector('[data-x=mute]').onclick = () => { muted = !muted; stopVoice(); token++; draw(); if (!paused) speak(); };
       d.querySelector('[data-x=pause]').onclick = () => { paused = !paused; if (paused) { clearTimeout(api._t); token++; try { window.speechSynthesis?.pause(); } catch (e) {} } else { try { window.speechSynthesis?.resume(); } catch (e) {} if (!window.speechSynthesis?.speaking) speak(); } draw(); };
       if (!d.open) d.showModal();
@@ -134,16 +141,19 @@ export function installTour(ctx) {
   /* ---------- the guided tour ---------- */
   api.playTour = (key) => {
     const d = host(), r = ROLE[key || roleKey()]; let i = 0; stopVoice();
-    const done = () => { if (d.open) d.close(); mark('Tour'); ctx.render(); };
+    const first = !seen('Tour'); let fin = false; d.oncancel = e => { if (first) e.preventDefault(); };
+    d.onclose = () => { if (first && !fin) setTimeout(() => { if (!d.open) d.showModal(); }, 50); };
+    const done = () => { fin = true; d.oncancel = null; d.onclose = null; if (d.open) d.close(); mark('Tour'); ctx.render(); };
     const draw = () => {
       const s = r.s[i];
-      d.innerHTML = `<div class="tour"><div class="th"><b>${esc(ur ? r.t[1] : r.t[0])}</b><span class="xs mute">${i + 1} / ${r.s.length}</span></div>
+      d.innerHTML = `<div class="tour"><div class="th"><b>${esc(ur ? r.t[1] : r.t[0])}</b><span class="xs mute"><button type="button" class="in-lang" data-x="lang" aria-label="Language">${ur ? 'EN' : 'اردو'}</button> ${i + 1} / ${r.s.length}</span></div>
         <div class="tb"><div class="ic">${s.i}</div><p ${ur ? 'lang="ur" dir="rtl"' : ''}>${esc(ur ? s.ur : s.en)}</p></div>
         <div class="row"><button data-x="go">${ur ? 'وہاں جائیں' : 'Show me'} ↗</button><span style="flex:1"></span>${i ? `<button data-x="prev">${ur ? 'پیچھے' : 'Back'}</button>` : ''}<button class="pri" data-x="next">${i === r.s.length - 1 ? (ur ? 'شروع کریں' : 'Start') : (ur ? 'آگے' : 'Next')}</button></div>
-        <button class="xs linkish" data-x="skip">${ur ? 'رہنمائی بند کریں' : 'Close the guide'}</button></div>`;
+        ${first ? '' : `<button class="xs linkish" data-x="skip">${ur ? 'رہنمائی بند کریں' : 'Close the guide'}</button>`}</div>`;
       d.querySelector('[data-x=next]').onclick = () => { if (++i >= r.s.length) return done(); draw(); };
       d.querySelector('[data-x=prev]')?.addEventListener('click', () => { i--; draw(); });
-      d.querySelector('[data-x=skip]').onclick = done;
+      d.querySelector('[data-x=skip]')?.addEventListener('click', done);
+      d.querySelector('[data-x=lang]').onclick = () => { ur = !ur; draw(); };
       d.querySelector('[data-x=go]').onclick = () => { location.hash = s.tab; if (++i >= r.s.length) return done(); draw(); };
       if (!d.open) d.showModal();
     };

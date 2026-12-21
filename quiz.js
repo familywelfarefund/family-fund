@@ -138,7 +138,7 @@ export function installQuiz(ctx) {
     const wins = new Map((pub.board || []).map(b => [b.personId, { ...b }]));
     winners.forEach((w, i) => { if (i === 0) { const b = wins.get(w.personId) || { personId: w.personId, name: w.name, wins: 0 }; b.wins++; b.name = w.name; wins.set(w.personId, b); } });
     await dbApi.set('publicInfo', 'quiz', { last: { month: pm, n, players: ans.length, winners }, board: [...wins.values()].sort((a, b) => b.wins - a.wins).slice(0, 30), updatedAt: now() });
-    if (winners.length) await dbApi.set('chat', ctx.newId('chat'), { uid: uid(), name: S.me.name, kind: 'text', text: `🏆 Kids quiz, ${monthName(pm)}: ${winners.map((w, i) => ['🥇', '🥈', '🥉'][i] + ' ' + w.name).join('  ')}. Mubarak ho! A new quiz is open now.`, createdAt: now() }).catch(() => {});
+    if (winners.length) await dbApi.set('chat', ctx.newId('chat'), { uid: uid(), name: S.me.name, kind: 'text', text: `🏆 Kids quiz, ${monthName(pm)}: ${winners.map((w, i) => ['🥇', '🥈', '🥉'][i] + ' ' + w.name).join('  ')}. Mubarak ho! A new quiz is open now.`, createdAt: now(), ...(dbApi.expireIn ? { expireAt: dbApi.expireIn(7) } : {}) }).catch(() => {});
   };
   return api;
 }

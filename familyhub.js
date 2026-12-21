@@ -59,13 +59,20 @@ export function installFamily(ctx) {
 
   /* ---------- 100-year target and yearly report cards ---------- */
   api.targetFromPub = () => {
-    if (isAdmin()) { const c = cfg(), st = L.fundState(c, S.entries); const y0 = L.startYear(c); const first = L.yearReport(c, S.entries, y0).close || st.total; return L.targetMeter(c, st, first); }
+    if (isAdmin()) { const c = cfg(), st = L.fundState(c, S.entries); const y0 = L.startYear(c); const first = L.yearReport(c, S.entries, y0).close || st.total; return { ...L.targetMeter(c, st, first), runway: L.fundRunway(c, S.entries) }; }
     return S.pubYearly?.target || null;
   };
   api.targetCard = t => `<div class="card"><h3>100-year target</h3><p class="mute xs" style="margin:2px 0 8px">Year ${t.yearNo} / 100 · the fund should keep growing faster than prices (inflation index ${(+t.idx).toFixed(2)}).</p>
     <div class="meter" role="img" aria-label="${t.pct}% of this year's target"><i style="width:${t.pct}%"></i><b>${t.pct}%</b></div>
     <div class="kpis"><div><span>Common fund now</span><b class="num">${num(t.nominal)}</b></div><div><span>Target for ${t.year}</span><b class="num">${num(t.target)}</b></div><div><span>Worth in first-year rupees</span><b class="num">${num(t.real)}</b></div><div><span>Goal by ${t.goalYear}</span><b class="num">${num(t.goal)}</b></div></div>
-    <p class="sm ${t.onTrack ? 'ok' : 'bad'}" style="margin:8px 0 0">${t.onTrack ? 'On track. MashaAllah.' : 'Behind the target. More members and gifts will bring it back on track.'}</p></div>`;
+    <p class="sm ${t.onTrack ? 'ok' : 'bad'}" style="margin:8px 0 0">${t.onTrack ? 'On track. MashaAllah.' : 'Behind the target. More members and gifts will bring it back on track.'}</p>${runwayHtml(t)}</div>`;
+  // v9.3: fund health against the 100-year goal, at the pace of the last 12 months
+  const runwayHtml = t => { const r = t.runway; if (!r) return '';
+    const left = +t.yearsLeft || 0, ok = r.years === null || r.years >= left, w = r.inn + r.out ? Math.round(r.inn / (r.inn + r.out) * 100) : 50;
+    return `<div class="health" style="margin-top:12px"><b class="sm">❤️ <span>Fund health</span></b>
+      <div class="hbar" role="img" aria-label="Money in ${r.inn}, paid out ${r.out}"><i style="width:${w}%"></i></div>
+      <div class="kpis"><div><span>Came in (12 months)</span><b class="num ok">${num(r.inn)}</b></div><div><span>Paid out (12 months)</span><b class="num">${num(r.out)}</b></div></div>
+      <p class="sm ${ok ? 'ok' : 'bad'}" style="margin:6px 0 0">${r.years === null ? '<span>At this pace the common fund keeps growing, so it can last the full 100 years.</span>' : `<span>At this pace the common fund would last about</span> ${r.years} <span>more year(s), but</span> ${left} <span>years are left of the 100-year goal.</span>`}</p></div>`; };
   api.yearReportCard = (Y, entries, admin) => {
     const c = cfg(), r = entries ? L.yearReport(c, entries, Y) : (S.pubYearly?.years || {})[Y];
     if (!r) return `<div class="card"><h3>Yearly report ${Y}</h3><p class="mute sm">The report is prepared by the Chairman app and will appear here soon.</p></div>`;
@@ -216,17 +223,14 @@ export function installFamily(ctx) {
     const roleName = founder ? L.TRUSTEE_TITLE.en : adv ? L.ADVISOR_TITLE.en : L.VOTER_TITLE.en;
     const rights = council ? `<div class="card"><h3>${founder ? 'Your rights as a Trustee' : adv ? 'Your rights as an Advisor' : 'Your rights as a Council Member'}</h3><div class="rights">
       <div><b class="ok">✓ You can</b><ul>
-       ${adv ? `<li>💡 <span>See every family support request and give your opinion and a suggested amount in the voting window. Trustees and Council Members vote; the Chairman gives the final approval.</span></li>` : `<li>🗳️ <span>${cfg().voteAll !== false ? 'Vote first on every family support request, on the amount from the common fund (not on the person\'s own withdrawal).' : `Vote first on support from the common fund above ${rs(cfg().voteAbove)}.`} Each voter gives a vote, an amount and an opinion. The amount the voters decide goes to the Chairman for final approval.</span></li>`}
+       ${adv ? `<li>💡 <span>Give your remarks first on every family support case at your desk, with an amount if you wish.</span></li>` : !founder && !cfg().councilVotes ? `<li>⚖️ <span>Give your advice and an amount on every family support case at your desk, within your limit, or return it to the member with remarks.</span></li>` : `<li>🗳️ <span>${cfg().voteAll !== false ? 'Vote first on every family support request, on the amount from the common fund (not on the person\'s own withdrawal).' : `Vote first on support from the common fund above ${rs(cfg().voteAbove)}.`} Each voter gives a vote, an amount and an opinion. The amount the voters decide goes forward for the decision.</span></li>`}
        <li>🤝 <a href="#" data-act="newRequest">Offer support to any family member</a></li>
        <li>📊 <a href="#council">See the whole fund: family funds, ledger, all requests, yearly report</a></li>
        ${adv ? '' : `<li>🗳️ <a href="#polls">Vote in the family's polls</a></li>
        <li>💐 <a href="#board">Share marriage and death news</a></li>`}
        ${founder ? '<li>📷 <span>Send pictures and voice messages in the family chat</span></li><li>👑 <span>Stay a Trustee for life, even in a year without a gift</span></li>' : `<li>⭐ <span>Keep this title by giving ${rs(adv ? cfg().advisorYearly : cfg().votingFee)} to the common fund every year</span></li>`}
       </ul></div>
-      <div><b class="mute">Only the Chairman</b><ul class="mute">
-       ${adv ? '<li>🗳️ <span>Votes on support: Trustees and Council Members</span></li>' : ''}<li>🛡️ <span>Final approval of every support, and a veto</span></li>
-       <li>💳 <span>Checks and records payments</span></li><li>✅ <span>Approves new members and edits family records</span></li><li>🌍 <span>Decides support for people outside the family</span></li><li>⚙️ <span>Changes fund settings</span></li><li>🔒 <span>Sees CNIC, phone numbers, addresses and receipt pictures</span></li>
-      </ul></div></div></div>` : '';
+      </div></div>` : '';
     const hero = me.status === 'approved' ? `<div class="hero${council ? (founder ? ' gold' : ' ameen') : ''}"><div><div class="hx">Assalam-o-Alaikum, ${esc((me.name || '').split(' ')[0])}</div><div class="hs">${esc(L.fmtDT(Date.now(), { noZone: true }))}</div>${council ? `<div class="rb">${roomIc} ${esc(roleName)}</div>` : ''}</div>${council && waiting ? `<a class="hv" href="#council" style="color:#fff;text-decoration:none"><span>Waiting for your vote</span><b class="num">${waiting}</b></a>` : ''}</div>
      <div class="qa">${[...cqa, ...qa].map(card).join('')}</div>${rights}` : '';
     return `${hero}${offer}${X().newDeviceBanner?.() || ''}${X().backupBanner?.() || ''}${gift}${baseHome()}

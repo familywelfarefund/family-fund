@@ -29,7 +29,8 @@ export function installCouncil(ctx) {
       watching[r.id] = dbApi.listenSub('requests', r.id, 'votes', d => { S.reqVotes[r.id] = d; tally(r.id); schedule(); }, () => {});
     }
   };
-  const votesOf = id => S.reqVotes[id] || [];
+  // only the votes of the current round count (a vote given before the Chairman sent the file back is kept on the noting sheet)
+  const votesOf = id => { const r = (S.requests || []).find(x => x.id === id) || (S.cRequests || []).find(x => x.id === id), t = L.toMs(r?.vote?.openedAt) || 0; return (S.reqVotes[id] || []).filter(v => !t || !v.at || (L.toMs(v.at) || 0) >= t - 2000); };
   api.councilWaiting = () => {
     try { const d = D(); const ov = d.requests.filter(r => r.status === 'pending' && r.vote && r.vote.status === 'open' && ((r.vote.voters || []).includes(uid()) || (!!S.me?.advisor && !canVote())) && !votesOf(r.id).some(v => v.uid === uid())).length;
       return ov + (X().putUpInbox?.() || []).length + S.polls.filter(p => p.status === 'open' && canVote() && !(S.votes[p.id] || []).some(v => v.uid === uid())).length; } catch (e) { return 0; }
@@ -53,12 +54,12 @@ export function installCouncil(ctx) {
       ${isAdmin() && r.vote.status === 'open' && vs.length ? '<button type="button" class="sm" data-act="closeVote" data-id="' + esc(r.id) + '">Close voting now and count the votes</button>' : ''}</div>`;
   };
   api.openVote = async (r, amounts, opt = {}) => {
-    const voters = S.users.filter(u => u.status === 'approved' && (u.founder || (u.voting && !u.lapsed)) && u.uid !== (S.owner?.uid || uid()) && !caseOf(r, u.uid)).map(u => u.uid);
+    const voters = S.users.filter(u => u.status === 'approved' && (u.founder || (cfg().councilVotes && u.voting && !u.lapsed)) && u.uid !== (S.owner?.uid || uid()) && !caseOf(r, u.uid)).map(u => u.uid);
     if (!voters.length) { if (!opt.quiet) toast('There are no voters. Decide yourself.'); return; }
     try {
       await dbApi.update('requests', r.id, { inVote: true, vote: { status: 'open', own: amounts.own || 0, fam: amounts.fam || 0, com: amounts.com || 0, skip: amounts.skip || [], voters, openedAt: now(), openedBy: uid() }, updatedAt: now() });
       for (const v of voters) X().notify?.(v, `Your vote is needed: ${OCC[r.occasion] || 'help'} for ${r.personName || ''}`, `Vote on ${rs(amounts.com)} from the common fund (total need ${rs(r.amountNeeded)}; the own withdrawal needs no vote). Open ${S.users.find(u => u.uid === v)?.founder ? 'the Trustees\' room' : 'the Council room'} to approve or decline.`, 'poll', `vote-${r.id}-${v}`);
-      for (const a of S.users.filter(u => u.status === 'approved' && u.advisor && !voters.includes(u.uid) && !caseOf(r, u.uid)).map(u => u.uid)) X().notify?.(a, `Your opinion is welcome: ${OCC[r.occasion] || 'help'} for ${r.personName || ''}`, `The voters decide on ${rs(amounts.com)} from the common fund. As an ${L.ADVISOR_TITLE.en} you can give your opinion and a suggested amount in the Council room.`, 'poll', `op-${r.id}-${a}`);
+      if (false) for (const a of S.users.filter(u => u.status === 'approved' && u.advisor && !voters.includes(u.uid) && !caseOf(r, u.uid)).map(u => u.uid)) X().notify?.(a, `Your opinion is welcome: ${OCC[r.occasion] || 'help'} for ${r.personName || ''}`, `The voters decide on ${rs(amounts.com)} from the common fund. As an ${L.ADVISOR_TITLE.en} you can give your opinion and a suggested amount in the Council room.`, 'poll', `op-${r.id}-${a}`);
       if (!opt.quiet) toast('Sent to the voters. Everyone was notified.');
     } catch (e) { toast(friendly(e)); }
   };
@@ -190,12 +191,15 @@ export function installCouncil(ctx) {
   }
   /* ---------- the office: files, seals, the noting sheet and each officer's action panel ---------- */
   const watchingRm = {};
+  function medianOf(a) { const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length ? (b.length % 2 ? b[m] : Math.round((b[m - 1] + b[m]) / 2 / 500) * 500) : 0; }
   // conflict of interest: an official's own case, or their own household's, is treated like any member's: status only, no vote
-  const caseOf = (r, u) => !!u && ((r.uid === u && !r.raisedFor) || (!!r.householdId && (S.households || []).some(h => h.id === r.householdId && h.ownerUid === u)) || (!!r.personId && ctx.personById(r.personId)?.userUid === u));
+  const caseOfFamily = (r, u) => !!u && ((r.uid === u && !r.raisedFor) || (!!r.householdId && (S.households || []).some(h => h.id === r.householdId && h.ownerUid === u)) || (!!r.personId && ctx.personById(r.personId)?.userUid === u));
+  // v9.3: an official who put a case up, for themselves or for someone else, also has no say on it (status only)
+  const caseOf = (r, u) => !!u && (r.uid === u || caseOfFamily(r, u));
   const ownCase = r => !superAdmin() && caseOf(r, uid());
   api.caseOf = caseOf; api.ownCase = ownCase;
   // the Chairman may approve his own and his family's cases; such files are always marked so that the Trustees see it
-  api.isChairCase = r => { const ch = S.owner?.uid || (superAdmin() ? uid() : ''); return !!ch && caseOf(r, ch); };
+  api.isChairCase = r => { const ch = S.owner?.uid || (superAdmin() ? uid() : ''); return !!ch && caseOfFamily(r, ch); };
   api.isChairFamily = p => { const ch = S.owner?.uid || (superAdmin() ? uid() : ''); if (!ch || !p) return false; return p.userUid === ch || (S.households || []).some(h => h.id === p.householdId && h.ownerUid === ch); };
   api.watchRemarks = () => {
     if (!(isAdmin() || isCouncil())) return;
@@ -218,11 +222,33 @@ export function installCouncil(ctx) {
     if (r.putUp?.action === 'return') return 'returned';
     if (!r.outside && L.caseTimeline(cfg(), r).urgent && r.vote?.status !== 'open') return 'chair';   // a death or the ICU: straight to the Chairman
     if (r.vote?.status === 'open') return 'vote';
-    if (!r.outside && cfg().putUpRequired !== false && r.uid !== (S.owner?.uid || '') && !['ok', 'skipped'].includes(r.verify?.status) && !r.putUp) return 'verify';
-    if (!r.outside && cfg().putUpRequired !== false && r.uid !== (S.owner?.uid || '') && (!r.putUp || r.putUp.action === 'back')) return 'recommend';
+    // v9.3: every case, the Chairman's own too, goes through the office; the Chairman can still decide at any stage
+    if (!r.outside && cfg().putUpRequired !== false && !['ok', 'skipped'].includes(r.verify?.status) && !r.putUp) return 'verify';
+    if (!r.outside && cfg().putUpRequired !== false && (!r.putUp || r.putUp.action === 'back')) return api.adviseOpen(r) ? 'advise' : 'recommend';
     return 'chair';
   };
-  const STAGE = { verify: ['Verification', 'acc'], vofficer: ['Verification', 'acc'], recommend: ['Awaiting recommendation', 'acc'], vote: ['With the voters', 'acc'], chair: ['With the Chairman', 'warn'], returned: ['Returned to the member', ''], approved: ['Approved', 'ok'], declined: ['Declined', 'bad'], cancelled: ['Cancelled', ''] };
+  // who sits at each desk for this case (never the Chairman, never anyone with a conflict of interest)
+  // the Chairman's app reads the members' records; everyone else reads the published directory
+  const dirList = () => isAdmin() && (S.users || []).length ? S.users.filter(u => u.status === 'approved').map(u => ({ uid: u.uid, role: u.founder ? L.TRUSTEE_TITLE.en : (u.voting && !u.lapsed) ? L.VOTER_TITLE.en : u.advisor ? L.ADVISOR_TITLE.en : '' })) : (S.pubDir?.list || []);
+  api.deskPeople = (r, role) => dirList().filter(u => u.role === role && u.uid !== (S.owner?.uid || '') && !caseOf(r, u.uid)).map(u => u.uid);
+  api.advisorsOf = r => api.deskPeople(r, L.ADVISOR_TITLE.en);
+  api.councilOf = r => api.deskPeople(r, L.VOTER_TITLE.en);
+  // a round starts after verification, or when the Chairman sends the file back
+  api.roundStart = r => r.putUp?.action === 'back' ? L.toMs(r.putUp.at) : (L.toMs(r.verify?.at) || L.toMs(r.createdAt));
+  const givenBy = (r, uids, actions, extra) => { const t = api.roundStart(r) - 1000, rm = [...remarksOf(r.id), ...(extra || [])]; return uids.filter(u => rm.some(x => x.uid === u && actions.includes(x.action) && (L.toMs(x.at) || Date.now()) >= t)); };
+  api.adviseDone = r => givenBy(r, api.advisorsOf(r), ['advise', 'comment', 'recommend', 'return']);
+  api.councilDone = (r, extra) => givenBy(r, api.councilOf(r), ['recommend', 'return'], extra);
+  api.adviseOpen = r => {
+    if (r.putUp?.action === 'back') return false;   // sent back by the Chairman: straight to the Council Members
+    const adv = api.advisorsOf(r); if (!adv.length) return false;
+    if (api.adviseDone(r).length >= adv.length) return false;
+    return Date.now() < api.roundStart(r) + (+L.caseTimeline(cfg(), r).days.advise || 0) * 864e5;
+  };
+  // the amount the Council Members advise: the middle of their amounts (or the system's, if none gave one)
+  api.councilAmount = (r, extra) => { const t = api.roundStart(r) - 1000, ids = new Set(api.councilOf(r)); const a = [...remarksOf(r.id), ...(extra || [])].filter(x => ids.has(x.uid) && x.action === 'recommend' && (L.toMs(x.at) || Date.now()) >= t && +x.amount > 0).map(x => +x.amount); return a.length ? medianOf(a) : (r.suggested?.common || 0); };
+  // my turn at the desk (for the counters)
+  api.myDeskTurns = () => (isAdmin() ? [] : D().requests).filter(r => r.status === 'pending' && !r.outside && !ownCase(r) && ((api.stageOf(r) === 'advise' && api.advisorsOf(r).includes(uid()) && !api.adviseDone(r).includes(uid())) || (api.stageOf(r) === 'recommend' && api.councilOf(r).includes(uid()) && !api.councilDone(r).includes(uid()))));
+  const STAGE = { verify: ['Verification', 'acc'], vofficer: ['Verification', 'acc'], advise: ['With the Advisors', 'acc'], recommend: ['With the Council Members', 'acc'], vote: ['With the Trustees for the vote', 'acc'], chair: ['With the Chairman', 'warn'], returned: ['Returned to the member', ''], approved: ['Approved', 'ok'], declined: ['Declined', 'bad'], cancelled: ['Cancelled', ''] };
   api.stagePill = r => { const [t, k] = STAGE[api.stageOf(r)] || ['', '']; return `<span class="tag ${k}">${esc(t)}</span>`; };
   const official = () => !isAdmin() && isCouncil();
   const isVoterOn = r => (r.vote?.voters || []).includes(uid()) && !ownCase(r);
@@ -234,6 +260,12 @@ export function installCouncil(ctx) {
   // Verification Officers (named by the Chairman) come first; then Advisor, Council Member, Trustee
   api.verifyTier = r => { const done = r.verify?.by || [], dir = (S.pubDir?.list || []).filter(u => u.uid !== (S.owner?.uid || '') && !caseOf(r, u.uid) && !done.includes(u.uid)); if (dir.some(u => u.verifier)) return 'officer'; for (const t of ['advisor', 'council', 'trustee']) if (dir.some(u => tierOf(u) === t)) return t; return 'trustee'; };
   const myTier = t => S.me?.verifier && t === 'officer' ? 'officer' : S.me?.founder ? 'trustee' : canVote() ? 'council' : S.me?.advisor ? 'advisor' : '';
+  // v9.3: on the case file the Trustees see the phone of the person the case is for, and of whoever put it up
+  const trusteeContact = r => { if (!S.me?.founder || isAdmin()) return ''; const L2 = S.contacts?.list || [];
+    const tel = n => n ? `<a href="tel:${esc(n.replace(/[^0-9+]/g, ''))}">${esc(n)}</a>` : '<span>No phone</span>';
+    const p = L2.find(c => c.id === r.personId) || L2.find(c => c.hid && c.hid === r.householdId && c.relation === 'Head'), by = L2.find(c => c.uid && c.uid === r.uid);
+    if (!p && !by) return '';
+    return `<div class="note sm">📞 ${p ? `<b data-notr>${esc(p.name)}</b> ${tel(p.phone)}${p.address || p.city ? ` · 🏠 <span data-notr>${esc([p.address, p.city].filter(Boolean).join(', '))}</span>` : ''}` : ''}${by && (!p || by.id !== p.id) ? `${p ? '<br>' : ''}<span>Put up by</span> <b data-notr>${esc(by.name)}</b> ${tel(by.phone)}` : ''}</div>`; };
   api.canVerify = r => (official() || !!S.me?.verifier) && !ownCase(r) && (myTier(api.verifyTier(r)) === api.verifyTier(r) || !!r.escalate?.verify) && !((r.verify?.by || []).includes(uid()));
   api.docsOf = id => (S.caseDocs || []).filter(d => d.rid === id).sort((a, b) => L.toMs(a.at) - L.toMs(b.at));
   api.docsHtml = r => { const ds = api.docsOf(r.id); return `<div class="docs"><b class="sm">📎 <span>Documents</span> (${ds.length})</b>${ds.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">${ds.map(d => `<a href="#" data-act="docView" data-id="${esc(d.id)}" class="doc"><img src="${esc(d.img)}" alt="${esc(d.name || 'Document')}" style="width:72px;height:72px;object-fit:cover;border-radius:8px"></a>`).join('')}</div>` : '<p class="xs mute" style="margin:2px 0 0">No documents yet.</p>'}</div>`; };
@@ -242,12 +274,12 @@ export function installCouncil(ctx) {
     const d = D(), out = [];
     for (const r of d.requests.filter(x => x.status === 'pending' && !x.outside && !ownCase(x))) {
       const st = api.stageOf(r);
-      if (isAdmin()) { if (st === 'chair') out.push({ r, why: r.vote?.status === 'decided' ? 'The voters have decided: your final decision is needed' : 'Waiting for your final decision' }); else if (st === 'recommend') out.push({ r, why: 'Awaiting recommendation (you can decide directly)' }); else if (st === 'verify') out.push({ r, why: 'Being verified (in an emergency you can approve directly)', low: true }); else if (st === 'vote') out.push({ r, why: 'With the voters (you can decide now)', low: true }); continue; }
+      if (isAdmin()) { if (st === 'chair') out.push({ r, why: r.vote?.status === 'decided' ? 'The voters have decided: your final decision is needed' : 'Waiting for your final decision' }); else if (st === 'advise') out.push({ r, why: 'With the Advisors (you can decide directly)', low: true }); else if (st === 'recommend') out.push({ r, why: 'With the Council Members (you can decide directly)' }); else if (st === 'verify') out.push({ r, why: 'Being verified (in an emergency you can approve directly)', low: true }); else if (st === 'vote') out.push({ r, why: 'With the voters (you can decide now)', low: true }); continue; }
       if (!official()) continue;
       if (st === 'verify' && api.canVerify(r)) out.push({ r, why: r.verify?.status === 'docs' ? 'Documents asked: check them when they come' : r.verify?.status === 'partial' ? 'One officer verified: the second verification is needed' : 'Verify the case: documents and amount' });
-      else if (st === 'recommend' && r.uid !== uid()) out.push({ r, why: r.putUp?.action === 'back' ? 'Sent back by the Chairman for review' : 'Waiting for your recommendation' });
+      else if (st === 'advise' && api.advisorsOf(r).includes(uid()) && !api.adviseDone(r).includes(uid())) out.push({ r, why: 'Your remarks are needed (Advisors)' });
+      else if (st === 'recommend' && api.councilOf(r).includes(uid()) && !api.councilDone(r).includes(uid())) out.push({ r, why: r.putUp?.action === 'back' ? 'Sent back by the Chairman: your advice and amount again' : 'Your advice and amount are needed' });
       else if (st === 'vote' && isVoterOn(r) && !voted(r)) out.push({ r, why: 'Your vote is needed' });
-      else if (st === 'vote' && !canVote() && S.me?.advisor && !voted(r)) out.push({ r, why: 'Your opinion is welcome' });
     }
     return out.sort((a, b) => L.toMs(a.r.createdAt) - L.toMs(b.r.createdAt));
   };
@@ -279,10 +311,10 @@ export function installCouncil(ctx) {
   // the system's suggestion with its reasons, in plain words
   api.reasonBox = r => { const sg = r.suggested; if (!sg) return ''; const why = (S.reqDesk || {})[r.id]?.reasons?.why || sg.why || []; return `<details class="sugg" ${why.length ? 'open' : ''}><summary><b>🤖 System suggestion: ${rs(sg.common)} from the common fund</b></summary>${why.length ? `<ol class="sm" style="margin:6px 0 0;padding-inline-start:20px">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ol>` : '<p class="xs mute">The reasons appear after the Chairman\'s app has checked this file.</p>'}<p class="xs mute" style="margin:6px 0 0">This is advice. Officials give their opinion within their authority; the Chairman decides.</p></details>`; };
   // each stage's deadline, from the nature of the case
-  const SK = { verify: 'verify', recommend: 'review', vote: 'vote', chair: 'chair' };
+  const SK = { verify: 'verify', advise: 'advise', recommend: 'review', vote: 'vote', chair: 'chair' };
   api.stageDue = r => {
     const st = api.stageOf(r), k = SK[st]; if (!k || r.status !== 'pending') return null;
-    const t = L.caseTimeline(cfg(), r), start = k === 'verify' ? L.toMs(r.createdAt) : k === 'review' ? (L.toMs(r.verify?.at) || L.toMs(r.createdAt)) : k === 'vote' ? L.toMs(r.vote?.openedAt) : (r.vote?.decided?.at || L.toMs(r.putUp?.at) || L.toMs(r.verify?.at) || L.toMs(r.createdAt));
+    const t = L.caseTimeline(cfg(), r), start = k === 'verify' ? L.toMs(r.createdAt) : k === 'advise' ? api.roundStart(r) : k === 'review' ? (r.putUp?.action === 'back' || !api.advisorsOf(r).length ? api.roundStart(r) : Math.min(api.roundStart(r) + (+t.days.advise || 0) * 864e5, Math.max(api.roundStart(r), ...remarksOf(r.id).filter(x => api.advisorsOf(r).includes(x.uid)).map(x => L.toMs(x.at) || 0)))) : k === 'vote' ? L.toMs(r.vote?.openedAt) : (r.vote?.decided?.at || L.toMs(r.putUp?.at) || L.toMs(r.verify?.at) || L.toMs(r.createdAt));
     const due = (start || Date.now()) + (+t.days[k] || 0) * 864e5;
     return { k, st, due, over: Date.now() > due, t };
   };
@@ -298,38 +330,42 @@ export function installCouncil(ctx) {
       ${r.vote?.decided ? `<div><span>Voters decided</span><b class="num">${rs(r.vote.decided.com)}</b></div>` : ''}${r.approvedAmount ? `<div><span>Approved</span><b class="num ok">${rs(r.approvedAmount)}</b></div>` : ''}</div>
       ${r.details ? `<div class="sm" style="margin-top:6px" data-notr>${esc(r.details)}</div>` : ''}${dueLine(r)}${api.reasonBox(r)}${authLine(r)}${st === 'returned' ? `<div class="banner sm">↩️ <span>Returned to the member with remarks.</span></div>` : ''}</div>`;
   };
-  const NEXT = { up: 'The file goes to the voting window: Trustees and Council Members vote on the amount from the common fund, then the Chairman gives the final decision.', return: 'The member gets your remarks and can send a corrected request.', comment: 'Your remarks are added to the noting sheet for the voters and the Chairman.', vote: 'When everyone has voted, the decided amount goes to the Chairman for the final decision.', opinion: 'Your opinion is shown to the voters and the Chairman.' };
+  const NEXT = { advise: 'Your remarks go on the file for the Council Members. When every Advisor has given remarks, or the time is up, the file goes to the Council Members.', up: 'When every Council Member has given advice, the file goes to the Trustees for the vote, with the middle of your amounts.', return: 'The member gets your remarks and can send a corrected request.', comment: 'Your remarks are added to the noting sheet for the voters and the Chairman.', vote: 'When everyone has voted, the decided amount goes to the Chairman for the final decision.', opinion: 'Your opinion is shown to the voters and the Chairman.' };
+  // how far the desks have got: Advisors' remarks and Council Members' advice in this round
+  function progress(r) {
+    const a = api.advisorsOf(r), c = api.councilOf(r), ad = api.adviseDone(r).length, cd = api.councilDone(r).length, back = r.putUp?.action === 'back';
+    return `<div class="xs mute" style="margin-bottom:6px">${a.length && !back ? `💡 <span>Advisors' remarks</span>: <b>${ad}</b> <span>of</span> <b>${a.length}</b> · ` : ''}⚖️ <span>Council Members' advice</span>: <b>${cd}</b> <span>of</span> <b>${c.length}</b></div>`;
+  }
   function actionPanel(r) {
-    if (ownCase(r)) return `<div class="yact"><p class="sm mute" style="margin:0">This is your own or your family's case: you do not vote or recommend on it.</p></div>`;
+    if (ownCase(r)) return `<div class="yact"><p class="sm mute" style="margin:0">This is your own or your family's case, or a case you put up: you see its status only, with no remarks or vote.</p></div>`;
     const st = api.stageOf(r), sg = r.suggested, mine = remarksOf(r.id).some(x => x.uid === uid());
     const amt = (id, label, v) => ctx.field(id, label, ctx.inp(id, v ?? '', 'type="number" min="0" step="500"'));
     const rem = (id, label) => ctx.field(id, label, `<textarea id="${id}" maxlength="1000" rows="3"></textarea>`);
     let inner = '';
-    if (st === 'verify') inner = api.canVerify(r) ? `${api.docsHtml(r)}${r.verify?.status === 'docs' ? `<p class="xs">📨 <span>You asked for</span>: <span data-notr>${esc(r.verify.note || '')}</span></p>` : ''}<div class="fs">${amt('fVAmt', 'Amount checked against the documents (Rs)', r.amountNeeded)}${rem('fVRem', 'What you checked, or which documents are needed')}</div>
+    const vcLine = vcHtml(r);
+    if (st === 'verify') inner = api.canVerify(r) ? `${vcLine}${api.docsHtml(r)}${r.verify?.status === 'docs' ? `<p class="xs">📨 <span>You asked for</span>: <span data-notr>${esc(r.verify.note || '')}</span></p>` : ''}<div class="fs">${amt('fVAmt', 'Amount checked against the documents (Rs)', r.amountNeeded)}${rem('fVRem', 'What you checked, or which documents are needed')}</div>
       <div class="row"><button class="pri" data-act="verAct" data-id="${esc(r.id)}" data-a="ok">✅ Verified: documents and amount checked</button><button data-act="verAct" data-id="${esc(r.id)}" data-a="docs">📎 Ask the member for documents</button></div>
       <p class="xs mute">After verification the file goes to the desk to be put up. The member sees only that it is under verification.</p>` : `${api.docsHtml(r)}<p class="sm mute" style="margin:0">This case is being verified by the ${esc({ advisor: L.ADVISOR_TITLE.en + 's', council: L.VOTER_TITLE.en + 's', trustee: L.TRUSTEE_TITLE.en + 's' }[api.verifyTier(r)])}.</p>`;
-    else if (st === 'recommend' && r.uid !== uid()) inner = `<div class="fs">${amt('fAmt', 'Recommended amount from the common fund (Rs)', sg ? sg.common : '')}${rem('fRem', 'Your recommendation or remarks (required)')}</div>
-      <div class="row"><button class="pri" data-act="fileAct" data-id="${esc(r.id)}" data-a="up">⬆️ Recommend and put up</button><button data-act="fileAct" data-id="${esc(r.id)}" data-a="return">↩️ Return with remarks</button><button data-act="fileAct" data-id="${esc(r.id)}" data-a="comment">📝 Only my opinion</button></div>
-      <p class="xs mute">⬆️ ${esc(NEXT.up)}<br>↩️ ${esc(NEXT.return)}</p>`;
+    else if (st === 'advise' && api.advisorsOf(r).includes(uid()) && !api.adviseDone(r).includes(uid())) inner = `${progress(r)}<div class="fs">${amt('fAmt', 'Amount you suggest from the common fund (Rs, optional)', '')}${rem('fRem', 'Your remarks (required)')}</div>
+      <div class="row"><button class="pri" data-act="fileAct" data-id="${esc(r.id)}" data-a="advise">📝 Give my remarks</button></div><p class="xs mute">${esc(NEXT.advise)}</p>`;
+    else if (st === 'recommend' && api.councilOf(r).includes(uid()) && !api.councilDone(r).includes(uid())) inner = `${progress(r)}<div class="fs">${amt('fAmt', 'Amount you advise from the common fund (Rs)', sg ? sg.common : '')}${rem('fRem', 'Your advice and remarks (required)')}</div>
+      <div class="row"><button class="pri" data-act="fileAct" data-id="${esc(r.id)}" data-a="up">✅ Give my advice and amount</button><button data-act="fileAct" data-id="${esc(r.id)}" data-a="return">↩️ Return to the member</button></div>
+      <p class="xs mute">✅ ${esc(NEXT.up)}<br>↩️ ${esc(NEXT.return)}</p>`;
     else if (st === 'vote' && isVoterOn(r) && !voted(r)) inner = `<div class="vamt">🗳️ <span>Your vote is on the amount from the common fund.</span> 🤖 <span>System suggestion</span>: <b class="num">${rs(r.vote.com)}</b></div>
       <div class="fs">${amt('va-' + r.id, 'Amount you agree to from the common fund (Rs)', r.vote.com)}${rem('vc-' + r.id, 'Your remarks')}</div>
       <div class="row"><button class="pri" data-act="reqVote" data-id="${esc(r.id)}" data-c="yes">✅ Yes, with this amount</button><button class="danger" data-act="reqVote" data-id="${esc(r.id)}" data-c="no">❌ No</button></div><p class="xs mute">${esc(NEXT.vote)}</p>`;
-    else if (st === 'vote' && !canVote() && S.me?.advisor && !voted(r)) inner = `<div class="fs">${amt('va-' + r.id, 'Amount you suggest from the common fund (Rs)', r.vote.com)}${rem('vc-' + r.id, 'Your opinion')}</div>
-      <div class="row"><button class="pri" data-act="reqVote" data-id="${esc(r.id)}" data-c="opinion">💡 Share my opinion</button></div><p class="xs mute">${esc(NEXT.opinion)}</p>`;
-    else if (['vote', 'chair'].includes(st) && !mine) inner = `<div class="fs">${amt('fAmt', 'Your suggested amount (optional, Rs)', '')}${rem('fRem', 'Your remarks')}</div>
-      <div class="row"><button data-act="fileAct" data-id="${esc(r.id)}" data-a="comment">📝 Add my remarks</button></div><p class="xs mute">${esc(NEXT.comment)}</p>`;
-    else inner = `<p class="sm mute" style="margin:0">${st === 'approved' || st === 'declined' ? 'This file is closed.' : st === 'returned' ? 'The file is with the member.' : 'No action is needed from you now. You will be told when the Chairman decides.'}</p>`;
+    else inner = `${['advise', 'recommend'].includes(st) ? progress(r) : ''}<p class="sm mute" style="margin:0">${st === 'approved' || st === 'declined' ? 'This file is closed.' : st === 'returned' ? 'The file is with the member.' : 'No action is needed from you now. You will be told when the Chairman decides.'}</p>`;
     return `<div class="yact"><div class="ya-h">✍️ <span>Your action</span> <span class="xs mute">· ${esc((OFF[myOffice()] || OFF.member)[1])}</span></div>${inner}</div>`;
   }
   ACT.openFile = t => {
     const id = t.dataset.id;
     if (superAdmin()) return X().reviewRequest?.(id);
     const r = D().requests.find(x => x.id === id); if (!r) return;
-    if (ownCase(r)) return ctx.openDialog(`<div class="dh"><h3>Your own case</h3><button type="button" data-act="close" aria-label="Close">✕</button></div><p class="sm mute">This is your own or your family's case, so you see it like any member: its stage and the final decision only. You do not vote or recommend on it.</p>${X().memberStatus?.(r) || ''}`);
+    if (ownCase(r)) return ctx.openDialog(`<div class="dh"><h3>Your own case</h3><button type="button" data-act="close" aria-label="Close">✕</button></div><p class="sm mute">This is your own or your family's case, or a case you put up, so you see it like any member: where it is now and who has it, and the final decision. You give no remarks or vote on it.</p>${X().memberStatus?.(r) || ''}`);
     if (isAdmin()) return X().reviewRequest?.(id);
     const [ic, , desk] = OFF[myOffice()] || OFF.member;
     ctx.openDialog(`<div class="dh office-h"><div class="row" style="gap:12px;align-items:center">${api.seal()}<div><div class="xs mute" style="letter-spacing:.08em;text-transform:uppercase">${esc(desk)}</div><h3 style="margin:0" data-notr>${esc(S.me?.name || '')}</h3></div></div><button type="button" data-act="close" aria-label="Close">✕</button></div>
-      ${api.fileCover(r)}${r.verify?.status === 'ok' ? `<div class="xs ok">✅ <span>Verified</span>${r.verify.amount ? ` · ${rs(r.verify.amount)}` : ''}</div>` : ''}${api.stageOf(r) !== 'verify' ? api.docsHtml(r) : ''}${api.notingSheet(r)}${r.vote ? api.voteBox(r) : ''}${actionPanel(r)}`);
+      ${api.fileCover(r)}${trusteeContact(r)}${r.verify?.status === 'ok' ? `<div class="xs ok">✅ <span>Verified</span>${r.verify.amount ? ` · ${rs(r.verify.amount)}` : ''}</div>` : ''}${api.stageOf(r) !== 'verify' ? api.docsHtml(r) : ''}${api.notingSheet(r)}${r.vote ? api.voteBox(r) : ''}${actionPanel(r)}`);
   };
   // the Verification desk: for Verification Officers (and officials when it is their turn); only what verification needs
   VIEWS.verify = () => {
@@ -338,12 +374,13 @@ export function installCouncil(ctx) {
     return `<div class="card office"><h3>🔎 Verification desk</h3><p class="sm mute" style="margin-top:0">Check each case's documents and amount before it is put up. ${need > 1 ? 'Two officers verify each case.' : 'One officer\'s verification is enough.'} Your own or your family's case never comes to you.</p>
       ${mine.length ? `<div class="scroll"><table class="ftable"><tr><th>File no.</th><th>Subject</th><th>Asked</th><th>Documents</th><th></th></tr>${mine.map(r => `<tr><td class="num">${esc(api.fileNo(r))}</td><td><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> <span data-notr>${esc(r.personName || '')}</span>${r.verify?.status === 'docs' ? ' <span class="tag warn">Documents asked</span>' : r.verify?.status === 'partial' ? ' <span class="tag acc">1 of 2 verified</span>' : ''}</td><td class="num">${rs(r.amountNeeded)}</td><td class="num">${api.docsOf(r.id).length}</td><td><button class="sm pri" data-act="verOpen" data-id="${esc(r.id)}">Open</button></td></tr>`).join('')}</table></div>` : '<p class="mute sm">Nothing to verify. JazakAllah.</p>'}</div>`;
   };
+  const vcHtml = r => { const vc = S.vContacts?.cases?.[r.id]; return vc ? `<div class="note sm">📞 <span>Contact for verification</span>: <b data-notr>${esc(vc.name || '')}</b> · ${vc.phone ? `<a href="tel:${esc(vc.phone.replace(/[^0-9+]/g, ''))}">${esc(vc.phone)}</a>` : '<span>No phone</span>'} · 🏠 <span data-notr>${esc([vc.address, vc.city].filter(Boolean).join(', ') || '—')}</span>${vc.by ? `<br><span>Put up by</span> <span data-notr>${esc(vc.by)}</span>${vc.byPhone ? ` · <a href="tel:${esc(vc.byPhone.replace(/[^0-9+]/g, ''))}">${esc(vc.byPhone)}</a>` : ''}` : ''}</div>` : ''; };
   ACT.verOpen = t => {
     const r = (D().requests || []).find(x => x.id === t.dataset.id); if (!r || !api.canVerify(r)) return;
     const amt = (id, label, v) => ctx.field(id, label, ctx.inp(id, v ?? '', 'type="number" min="0" step="500"')), rem = (id, label) => ctx.field(id, label, `<textarea id="${id}" maxlength="500" rows="3"></textarea>`);
     ctx.openDialog(`<div class="dh"><h3>🔎 ${esc(api.fileNo(r))}</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
       <div class="sm"><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> <b data-notr>${esc(r.personName || '')}</b> · <span>asked</span> <b class="num">${rs(r.amountNeeded)}</b></div>${r.details ? `<div class="sm" style="margin:6px 0" data-notr>${esc(r.details)}</div>` : ''}
-      ${api.docsHtml(r)}${r.verify?.status === 'docs' ? `<p class="xs">📨 <span>Asked for</span>: <span data-notr>${esc(r.verify.note || '')}</span></p>` : ''}
+      ${vcHtml(r)}${api.docsHtml(r)}${r.verify?.status === 'docs' ? `<p class="xs">📨 <span>Asked for</span>: <span data-notr>${esc(r.verify.note || '')}</span></p>` : ''}
       <div class="fs">${amt('fVAmt', 'Amount checked against the documents (Rs)', r.amountNeeded)}${rem('fVRem', 'What you checked, or which documents are needed')}</div>
       <div class="row"><button class="pri" data-act="verAct" data-id="${esc(r.id)}" data-a="ok">✅ Verified</button><button data-act="verAct" data-id="${esc(r.id)}" data-a="docs">📎 Ask for documents</button></div>`);
   };
@@ -368,15 +405,29 @@ export function installCouncil(ctx) {
     const id = t.dataset.id, a = t.dataset.a, r = D().requests.find(x => x.id === id); if (!r) return;
     const note = ($('#fRem')?.value || '').trim().slice(0, 1000), amount = Math.max(0, Math.round(+($('#fAmt')?.value || 0)));
     if (!note) return toast(a === 'return' ? 'Write your remarks for the member.' : 'Write your remarks.');
-    if (a !== 'comment' && api.stageOf(r) !== 'recommend') return toast('This file has already moved on.');
+    if (ownCase(r)) return toast('This is your own case, or one you put up: you see its status only.');
+    const st = api.stageOf(r);
+    if (a === 'advise' && !(st === 'advise' && api.advisorsOf(r).includes(uid()))) return toast('This file has already moved on.');
+    if ((a === 'up' || a === 'return') && !(st === 'recommend' && api.councilOf(r).includes(uid()))) return toast('This file has already moved on.');
+    if (a === 'comment') return toast('Remarks are given at your own stage of the file.');
     if (a !== 'return' && amount) { const bad = api.authCheck(r, amount); if (bad) return toast(bad); }
-    if (!window.confirm(a === 'up' ? `Put up the file ${api.fileNo(r)} with your recommendation${amount ? ' of ' + rs(amount) : ''}?` : a === 'return' ? `Return the file ${api.fileNo(r)} to the member with your remarks?` : 'Add your remarks to the noting sheet?')) return;
+    if (!window.confirm(a === 'up' ? `Give your advice${amount ? ' of ' + rs(amount) : ''} on the file ${api.fileNo(r)}?` : a === 'return' ? `Return the file ${api.fileNo(r)} to the member with your remarks?` : `Give your remarks on the file ${api.fileNo(r)}?`)) return;
     const title = ctx.roleLabel(S.me), who = { by: uid(), name: S.me?.name || '', title };
     try {
-      // on the member's own record only what the member may see: a return note is for the member; names and recommendations stay on the noting sheet
-      if (a !== 'comment') await dbApi.update('requests', id, { putUp: { by: uid(), name: '', title: '', note: a === 'return' ? note.slice(0, 500) : '', amount, at: now(), action: a === 'return' ? 'return' : 'up' }, updatedAt: now() });
-      await dbApi.setSub('requests', id, 'remarks', ctx.newId('remarks'), { uid: uid(), name: who.name, title, action: a === 'up' ? 'recommend' : a, note, amount, at: now() });
-      ctx.closeDialog(); toast(a === 'up' ? 'Put up. The voting window opens when the Chairman\'s app is next open.' : a === 'return' ? 'Returned with your remarks.' : 'Your remarks are on the file.'); render();
+      // the noting sheet keeps every remark; the member's own record gets only a return note
+      const mine = { uid: uid(), name: who.name, title, action: a === 'up' ? 'recommend' : a === 'advise' ? 'comment' : a, note, amount, at: now() };
+      await dbApi.setSub('requests', id, 'remarks', ctx.newId('remarks'), mine);
+      let msg = a === 'return' ? 'Returned with your remarks.' : 'Your remarks are on the file.';
+      if (a === 'return') await dbApi.update('requests', id, { putUp: { by: uid(), name: '', title: '', note: note.slice(0, 500), amount: 0, at: now(), action: 'return' }, updatedAt: now() });
+      else if (a === 'up') {
+        // when every Council Member has given advice, the file goes up to the Trustees with the middle of their amounts
+        const extra = [{ ...mine, at: null }], all = api.councilOf(r), done = api.councilDone(r, extra);
+        if (done.length >= all.length) {
+          await dbApi.update('requests', id, { putUp: { by: uid(), name: '', title: '', note: '', amount: api.councilAmount(r, extra), at: now(), action: 'up' }, updatedAt: now() });
+          msg = 'Every Council Member has advised: the file goes to the Trustees for the vote.';
+        } else msg = `Your advice is on the file. ${done.length} of ${all.length} Council Members have advised.`;
+      }
+      ctx.closeDialog(); toast(msg); render();
     } catch (e) { toast(friendly(e)); }
   };
 

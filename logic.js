@@ -82,7 +82,8 @@ export const DEFAULTS = {
   quizCustom: '',               // (older setting) the Chairman's own questions are now in quizOwn, with hashed answers
   cakeOn: true,                 // a birthday cake for every member from the common fund (the Chairman approves each one)
   cakeAmount: 2000,             // the cake amount (Rs)
-  stageDays: { verify: 3, review: 3, vote: 5, chair: 7 },   // normal time for each stage; the system shortens it by the case
+  stageDays: { verify: 3, advise: 2, review: 3, vote: 5, chair: 7 },
+  councilVotes: false,          // v9.3: Trustees vote; Council Members give advice and an amount (set true to let them vote too)   // normal time for each stage; the system shortens it by the case
   marriageLeadDays: 75,         // a marriage's money should be approved about 2 to 3 months before the wedding
   opLeadDays: 3,                // an operation's money should be approved this many days before its date
   medExcluded: ['dental', 'opd', 'checkup', 'cosmetic', 'glasses', 'vitamins', 'pregnancy', 'abroad'],   // kinds of medical care the common fund does not pay for (own savings can still be used)
@@ -97,6 +98,7 @@ export const DEFAULTS = {
   cakeDaysBefore: 3,            // the Chairman is reminded this many days before the birthday         // the Trustee offer (announcement on Home and automatic title)
   expenseFundMin: 5000000,      // gifts and expenses from the common fund start only once the common fund holds this much
   expTwoAbove: 25000,           // a claim above this needs an official's approval as well as the Chairman's
+  invoiceStart: '2027-01',      // v9.3: the launch month: no invoice or monthly due for any month before it (members can sign up earlier)
   autoInvoices: true,           // an invoice appears by itself for every new family member (joining) and every month (monthly dues)
   invoiceDays: 15,              // a joining invoice is due this many days after the person is added
   closedUpTo: '',               // books closed up to this date (YYYY-MM-DD): no entry can be added or cancelled on or before it
@@ -179,8 +181,12 @@ export const toISO = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + 
 export const todayISO = () => toISO(new Date());
 export function parseISO(s) {
   if (!s) return null;
-  const [y, m, d] = String(s).slice(0, 10).split('-').map(Number);
-  return y ? new Date(y, (m || 1) - 1, d || 1) : null;
+  const t = String(s).trim();
+  // also read a date typed as day/month/year (15/04/2012, 15-04-2012, 15.04.2012)
+  const dmy = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (dmy) return new Date(+dmy[3], +dmy[2] - 1, +dmy[1]);
+  const [y, m, d] = t.slice(0, 10).split('-').map(Number);
+  return y > 999 ? new Date(y, (m || 1) - 1, d || 1) : null;
 }
 export function monthsBetween(a, b) {
   if (!a || !b) return 0;
@@ -243,9 +249,10 @@ export function isChildAt(person, ym) {
   const a = ageOn(person.dob, new Date(y, m, 0));
   return a !== '' && a < 18;
 }
-export const isReducedAt = (c, person, ym) => isChildAt(person, ym) || c.reducedStatuses.includes(statusAt(person, ym));
+// status "Child (under 18)" pays the reduced amount when the date of birth is missing; with a date of birth, age decides
+export const isReducedAt = (c, person, ym) => { const s = statusAt(person, ym); return isChildAt(person, ym) || (s === 'child' && !parseISO(person.dob)) || c.reducedStatuses.includes(s); };
 export const rateFor = (c, person, ym) => (isReducedAt(c, person, ym) ? +c.monthlyReduced : +c.monthlyStandard);
-export const regFeeFor = (c, person) => { const a = ageOn(person.dob); return a !== '' && a < 18 ? +c.regFeeChild : +c.regFee; };
+export const regFeeFor = (c, person) => { const a = ageOn(person.dob); return (a !== '' ? a < 18 : person.status === 'child') ? +c.regFeeChild : +c.regFee; };
 export const isAdultNow = person => { const a = ageOn(person.dob); return a === '' || a >= 18; };
 
 /* ---------------- money split ---------------- */
@@ -284,8 +291,10 @@ export function personDues(c, person, entries, now) {
     if (e.type === 'persDonate') out.commonGiven += e.common || 0;
   }
   if (out.member) {
-    const from = person.memberSince ? String(person.memberSince).slice(0, 7) : cur;
+    const from = laterYm(person.memberSince ? String(person.memberSince).slice(0, 7) : cur, c.invoiceStart);
+    const until = person.deathDate ? String(person.deathDate).slice(0, 7) : '';
     for (const m of monthsRange(from, cur)) {
+      if (until && m > until) break;   // nothing is due after the month of death
       const rate = rateFor(c, person, m), paid = covered.has(m);
       out.rows.push({ m, rate, paid });
       if (paid) { out.paidMonths++; continue; }
@@ -301,7 +310,7 @@ export function nextMonthsToPay(c, person, entries, count, now) {
   const dues = personDues(c, person, entries, now);
   const covered = new Set(dues.rows.filter(r => r.paid).map(r => r.m));
   for (const e of live(entries)) if (e.personId === person.id && (e.type === 'monthly' || e.type === 'waiver' || e.type === 'opening')) (e.forMonths || []).forEach(m => covered.add(m));
-  let m = person.memberSince ? String(person.memberSince).slice(0, 7) : ymOf(now || new Date());
+  let m = laterYm(person.memberSince ? String(person.memberSince).slice(0, 7) : ymOf(now || new Date()), c.invoiceStart);
   const out = [];
   while (out.length < count && out.length < 600) { if (!covered.has(m)) out.push({ m, rate: rateFor(c, person, m) }); m = addMonths(m, 1); }
   return out;
@@ -758,15 +767,15 @@ export function authorityRange(c, rank, suggestion) {
 // death, or a patient in the ICU: at once, straight to the Chairman. A marriage: approved about 2 to 3 months before the
 // wedding. An operation on a set date: approved a few days before it. Otherwise the normal days from Fund settings.
 // When the case's own date is close, every stage is shortened in proportion.
-export const STAGE_ORDER = ['verify', 'review', 'vote', 'chair'];
+export const STAGE_ORDER = ['verify', 'advise', 'review', 'vote', 'chair'];
 export function caseTimeline(c, r, nowMs) {
   const now = nowMs || Date.now(), D = 864e5, sd = { ...DEFAULTS.stageDays, ...(c.stageDays || {}) };
   const created = toMs(r.createdAt) || now;
-  if (r.occasion === 'death' || (r.occasion === 'medical' && r.urgency === 'icu')) return { urgent: true, why: r.occasion === 'death' ? 'A death: decided at once' : 'Patient in the ICU: decided at once', approveBy: created, days: { verify: 0, review: 0, vote: 0, chair: 0 } };
+  if (r.occasion === 'death' || (r.occasion === 'medical' && r.urgency === 'icu')) return { urgent: true, why: r.occasion === 'death' ? 'A death: decided at once' : 'Patient in the ICU: decided at once', approveBy: created, days: { verify: 0, advise: 0, review: 0, vote: 0, chair: 0 } };
   let approveBy = 0, why = 'Normal time limits';
   if (r.occasion === 'marriage' && r.eventDate) { approveBy = Date.parse(r.eventDate) - (+c.marriageLeadDays || 75) * D; why = `Wedding on ${r.eventDate}: money approved about ${Math.round((+c.marriageLeadDays || 75) / 30)} months before`; }
   if (r.occasion === 'medical' && r.urgency === 'op' && r.eventDate) { approveBy = Date.parse(r.eventDate) - (+c.opLeadDays || 3) * D; why = `Operation on ${r.eventDate}: money approved ${+c.opLeadDays || 3} days before`; }
-  if (r.occasion === 'medical' && r.urgency === 'urgent') { why = 'Urgent treatment: one day for each stage'; return { urgent: false, why, approveBy: created + 4 * D, days: { verify: 1, review: 1, vote: 1, chair: 1 } }; }
+  if (r.occasion === 'medical' && r.urgency === 'urgent') { why = 'Urgent treatment: one day for each stage'; return { urgent: false, why, approveBy: created + 4 * D, days: { verify: 1, advise: 1, review: 1, vote: 1, chair: 1 } }; }
   const total = STAGE_ORDER.reduce((a, k) => a + (+sd[k] || 0), 0);
   const days = { ...sd };
   if (approveBy) {
@@ -851,6 +860,8 @@ export function invoicesFor(c, households, persons, entries, now) {
   now = now || new Date();
   const today = toISO(now), cur = ymOf(now), out = [];
   if (c.autoInvoices === false) return out;
+  const st = /^\d{4}-\d{2}$/.test(c.invoiceStart || '') ? c.invoiceStart : '';
+  if (st && cur < st) return out;   // v9.3: no invoice at all before the launch month
   const E = live(entries), covered = {}, regOf = {};
   for (const e of E) {
     if (!e.personId) continue;
@@ -864,8 +875,8 @@ export function invoicesFor(c, households, persons, entries, now) {
     if (p.deathDate || p.noInvoice) continue;
     const h = hh[p.householdId];
     if (!p.isMember) {
-      const issued = isoOf(p.createdAt) || p.registeredOn || today, due = addDaysISO(issued, +c.invoiceDays || 15);
-      const reg = regFeeFor(c, p), first = rateFor(c, p, cur), lines = [{ label: `Registration: ${p.fullName}`, amount: reg, personId: p.id }, { label: `First month (${fmtMonth(cur)}): ${p.fullName}`, amount: first, personId: p.id }].filter(l => l.amount > 0);
+      const issued0 = isoOf(p.createdAt) || p.registeredOn || today, issued = st && issued0 < st + '-01' ? st + '-01' : issued0, due = addDaysISO(issued, +c.invoiceDays || 15);
+      const reg = regOf[p.id] ? 0 : regFeeFor(c, p), first = rateFor(c, p, cur), lines = [{ label: `Registration: ${p.fullName}`, amount: reg, personId: p.id }, { label: `First month (${fmtMonth(cur)}): ${p.fullName}`, amount: first, personId: p.id }].filter(l => l.amount > 0);
       const total = lines.reduce((a, l) => a + l.amount, 0); if (!total) continue;
       out.push({ no: `INV-J-${short(p.id)}`, kind: 'join', personId: p.id, householdId: p.householdId, ownerUid: h?.ownerUid || p.ownerUid || '', title: `Joining: ${p.fullName}`, issued, due, lines, total, paid: 0, status: status(0, total, due), payKind: 'join' });
     } else if (regOf[p.id]) {
@@ -874,13 +885,14 @@ export function invoicesFor(c, households, persons, entries, now) {
     }
   }
   const byH = {};
-  for (const p of persons) if (p.isMember && p.memberSince) (byH[p.householdId] = byH[p.householdId] || []).push(p);
+  const startOf = p => laterYm(p.memberSince ? String(p.memberSince).slice(0, 7) : cur, st);   // same rule as personDues
+  for (const p of persons) if (p.isMember && !p.noInvoice) (byH[p.householdId] = byH[p.householdId] || []).push(p);
   for (const [hid, ps] of Object.entries(byH)) {
-    const h = hh[hid], from = ps.map(p => String(p.memberSince).slice(0, 7)).sort()[0];
+    const h = hh[hid], from = ps.map(startOf).sort()[0];
     for (const m of monthsRange(from, cur)) {
       const lines = [], rec = new Set(); let paid = 0;
       for (const p of ps) {
-        if (String(p.memberSince).slice(0, 7) > m || (p.deathDate && String(p.deathDate).slice(0, 7) < m)) continue;
+        if (startOf(p) > m || (p.deathDate && String(p.deathDate).slice(0, 7) < m)) continue;
         const rate = rateFor(c, p, m), e = covered[p.id]?.[m];
         lines.push({ label: p.fullName, amount: rate, personId: p.id, paid: !!e, waived: e?.type === 'waiver' });
         if (e) { paid += rate; rec.add(e.id); }
@@ -975,4 +987,21 @@ export function publicYear(r) {
   const hide = (k, n) => { if (n > 0 && n < PRIVACY_MIN) { o[k] = null; priv[k] = true; } };
   hide('helped', r.helpCount); hide('loansOut', r.loanCount || 0); hide('loansWaived', r.waiveCount || 0); hide('scholarships', r.scholarCount || 0); hide('personalOut', r.persOutCount || 0);
   o.priv = priv; return o;
+}
+
+// v9.3: chat messages are kept for 7 days (a message still being sent has no time yet and stays)
+export const chatFresh = m => { const t = toMs(m?.createdAt); return !t || Date.now() - t < 7 * 864e5; };
+
+// v9.3: the later of a month and the launch month (invoiceStart, "YYYY-MM"); an empty launch month changes nothing
+export function laterYm(m, start) { return /^\d{4}-\d{2}$/.test(start || '') && String(m) < start ? start : m; }
+
+// v9.3: fund health. At the pace of the last 12 months (money into the common fund against help and costs paid out of it),
+// how long would the common fund last? null years = it keeps growing.
+export function fundRunway(c, entries, now) {
+  now = now || new Date(); const from = toISO(new Date(now.getTime() - 365 * 864e5));
+  let inn = 0, out = 0, total = 0;
+  for (const e of live(entries)) { if (e.fundId) continue; const d = (e.reserve || 0) + (e.pool || 0); total += d; if (String(e.date || '') < from) continue; if (d > 0) inn += d; else out -= d; }
+  total += (+c.openingReserve || 0) + (+c.openingPool || 0);
+  const net = inn - out, years = net >= 0 ? null : Math.floor(Math.max(0, total) / -net);
+  return { inn: Math.round(inn), out: Math.round(out), net: Math.round(net), years, months: 12 };
 }

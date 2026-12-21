@@ -17,8 +17,8 @@ Object.assign(D, D2);
 const KEYS = Object.keys(D).filter(k => k.length >= 3).sort((a, b) => b.length - a.length);
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const FRAG = new RegExp(KEYS.map(k => '(?<![A-Za-z])' + esc(k) + '(?![A-Za-z])').join('|'), 'g');
-// The app is in English only (the Chairman's choice, Dec 2026). The Urdu dictionary is kept for later, but not used.
-export const LANG = (() => { try { localStorage.removeItem('lang'); } catch (e) {} return 'en'; })();
+// English by default; Urdu when the member chooses it (the button in the top bar). v9.2
+export const LANG = (() => { try { return localStorage.getItem('lang') === 'ur' ? 'ur' : 'en'; } catch (e) { return 'en'; } })();
 const CACHE = new Map();
 export function tr(s) {
   if (LANG !== 'ur' || typeof s !== 'string') return s;
@@ -32,7 +32,7 @@ function tr0(s) {
   const out = core.replace(FRAG, k => D[k] ?? k);
   return out === core ? s : m[1] + out + m[3];
 }
-export function setLang() { /* English only */ }
+export function setLang(l) { try { localStorage.setItem('lang', l === 'ur' ? 'ur' : 'en'); } catch (e) {} location.reload(); }
 if (LANG === 'ur') {
   document.documentElement.lang = 'ur'; document.documentElement.dir = 'rtl';
   const ATTR = ['placeholder', 'aria-label', 'title', 'alt'];
