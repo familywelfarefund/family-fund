@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Family Welfare Fund logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14997f"/><stop offset="1" stop-color="#05452f"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".38" r=".6"><stop offset="0" stop-color="#ffffff" stop-opacity=".22"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#d99a1e"/></linearGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dff3ea"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="116" fill="url(#glow)"/>
+  <circle cx="256" cy="256" r="214" fill="none" stroke="url(#gold)" stroke-width="5" opacity=".55"/>
+  <!-- two caring hands -->
+  <path d="M82 282 C92 372 164 430 256 430 C348 430 420 372 430 282" fill="none" stroke="url(#gold)" stroke-width="30" stroke-linecap="round"/>
+  <!-- the house -->
+  <path d="M256 92 L376 196 L376 318 Q376 340 354 340 L158 340 Q136 340 136 318 L136 196 Z" fill="url(#wall)" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M256 92 L392 210 M256 92 L120 210" stroke="url(#gold)" stroke-width="22" stroke-linecap="round" fill="none"/>
+  <!-- heart -->
+  <path d="M256 304 C214 274 192 252 192 226 C192 204 208 190 227 190 C241 190 251 198 256 208 C261 198 271 190 285 190 C304 190 320 204 320 226 C320 252 298 274 256 304 Z" fill="#0b6b52"/>
+  <path d="M256 304 C214 274 192 252 192 226 C192 204 208 190 227 190 C241 190 251 198 256 208 C261 198 271 190 285 190 C304 190 320 204 320 226 C320 252 298 274 256 304 Z" fill="url(#gold)" transform="translate(256 252) scale(.72) translate(-256 -252)"/>
+  <circle cx="256" cy="66" r="9" fill="url(#gold)"/>
+</svg>
