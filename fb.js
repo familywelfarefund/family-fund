@@ -60,6 +60,7 @@ export const dbApi = {
     const q = field ? query(collection(db, coll), where(field, '==', value)) : collection(db, coll);
     return onSnapshot(q, s => onData(s.docs.map(d => ({ id: d.id, ...d.data() }))), onError);
   },
+  listenArr: (coll, field, value, onData, onError) => onSnapshot(query(collection(db, coll), where(field, 'array-contains', value)), s => onData(s.docs.map(d => ({ id: d.id, ...d.data() }))), onError),
   listenDoc: (coll, id, onData, onError) => onSnapshot(ref(coll, id), s => onData(s.exists() ? { id: s.id, ...s.data() } : null), onError),
   // the newest n documents of a collection, newest first (used for the chat)
   listenLast: (coll, n, onData, onError) => onSnapshot(query(collection(db, coll), orderBy('createdAt', 'desc'), limit(n)), s => onData(s.docs.map(d => ({ id: d.id, ...d.data() }))), onError),

@@ -1,5 +1,5 @@
 // Islamic inheritance (mirath / fara'id), Sunni Hanafi, for the personal fund of a member who has died.
-// This is a DRAFT calculation for the admin. The admin checks it with a scholar, can change heirs and shares, then confirms.
+// This is a DRAFT calculation for the Chairman. The Chairman checks it with a scholar, can change heirs and shares, then confirms.
 // Covered: husband / wives, sons, daughters, father, mother, full brothers and sisters (with 'awl and radd).
 // Not covered (shown as a warning): grandchildren, grandparents, half or uterine siblings, nephews, uncles and other
 // distant relatives, a will (wasiyyah, up to 1/3), debts, a missing person, an unborn child.
@@ -91,7 +91,7 @@ export function installMirath(ctx) {
     return { list: undefined, nominee: { personId: pid !== 'other' ? pid : '', name, phone: $('#nomPh').value.trim() } };
   };
 
-  /* ---------- the admin divides the fund ---------- */
+  /* ---------- the Chairman divides the fund ---------- */
   let draft = null;
   ACT.mirath = t => {
     const p = personById(t.dataset.p); if (!p) return;
