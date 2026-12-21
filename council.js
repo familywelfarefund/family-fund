@@ -1,7 +1,7 @@
-// The council: Founders' room (gold) and the Ameen office (voting-right holders). A manager-style dashboard:
+// The council: Trustees' room (gold) and the Council room (voting-right holders). A manager-style dashboard:
 // decisions waiting for them with one-tap approve / decline, fund health, the 100-year target, the yearly limit,
 // 12 months of money in and out, dues, families' funds, the full ledger, every request (read only) and their voting history.
-// Large help requests are decided here: if every voter approves, the admin app records it by itself; the admin keeps a veto.
+// Large help requests are decided here: if every voter approves, the Chairman app records it by itself; the Chairman keeps a veto.
 export function installCouncil(ctx) {
   const { L, S, VIEWS, AFTER, ACT, dbApi, now, $, $$, esc, rs, num, opt, fdate, fdt, toast, friendly, openDialog, closeDialog, avatar,
     cfg, uid, isAdmin, superAdmin, canVote, isCouncil, userName, personById, render, schedule } = ctx;
@@ -9,7 +9,7 @@ export function installCouncil(ctx) {
   const api = {};
   const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
 
-  /* ---------- data: live for the admin, the published council summary for founders and voters ---------- */
+  /* ---------- data: live for the Chairman, the published council summary for Trustees and Council Members ---------- */
   const D = () => {
     if (isAdmin()) return { entries: S.entries, requests: S.requests, persons: S.persons, households: S.households, users: S.users.filter(u => u.status === 'approved') };
     const ci = S.cInfo || {};
@@ -21,6 +21,7 @@ export function installCouncil(ctx) {
   const watching = {};
   api.watchReqVotes = () => {
     if (!(isAdmin() || isCouncil())) return;
+    api.watchRemarks?.();
     const reqs = isAdmin() ? S.requests : S.cRequests;
     for (const r of reqs) {
       if (!r.vote || watching[r.id]) continue;
@@ -29,52 +30,75 @@ export function installCouncil(ctx) {
     }
   };
   const votesOf = id => S.reqVotes[id] || [];
+  api.councilWaiting = () => {
+    try { const d = D(); const ov = d.requests.filter(r => r.status === 'pending' && r.vote && r.vote.status === 'open' && ((r.vote.voters || []).includes(uid()) || (!!S.me?.advisor && !canVote())) && !votesOf(r.id).some(v => v.uid === uid())).length;
+      return ov + (X().putUpInbox?.() || []).length + S.polls.filter(p => p.status === 'open' && canVote() && !(S.votes[p.id] || []).some(v => v.uid === uid())).length; } catch (e) { return 0; }
+  };
   api.voteTag = r => {
     const v = r.vote; if (!v) return '';
     const vs = votesOf(r.id), yes = vs.filter(x => x.choice === 'yes').length, no = vs.filter(x => x.choice === 'no').length, n = (v.voters || []).length;
-    const lbl = { open: `Voters: ${yes} yes, ${no} no of ${n}`, admin: 'Waiting for the admin', approved: 'Approved by the voters', overruled: 'Decided by the admin', vetoed: 'Declined by the admin', cancelled: 'Vote cancelled' }[v.status] || '';
+    const lbl = { open: `Voting: ${yes} yes, ${no} no of ${n}`, decided: v.decided?.com > 0 ? `Voters decided ${rs(v.decided.com)} · waiting for the Chairman` : 'Voters said no · waiting for the Chairman', admin: 'Waiting for the Chairman', approved: 'Approved', overruled: 'Decided by the Chairman', vetoed: 'Declined by the Chairman', cancelled: 'Vote cancelled' }[v.status] || '';
     return lbl ? tag(lbl, v.status === 'approved' ? 'ok' : v.status === 'vetoed' ? 'bad' : 'acc') : '';
   };
   api.voteBox = r => {
     if (!r.vote) return '';
     const vs = votesOf(r.id), n = (r.vote.voters || []).length;
-    return `<div class="info"><b>Voters' decision</b> ${api.voteTag(r)}<div class="xs mute"><span>sent to the voters</span> <span class="dt">${esc(fdt(r.vote.openedAt))}</span> · ${num(r.vote.com || 0)} <span>from the common fund</span></div>
-      ${(r.vote.voters || []).map(u => { const v = vs.find(x => x.uid === u); return `<div class="xs">${v ? (v.choice === 'yes' ? '✅' : '❌') : '⏳'} ${esc(nameOf(u))}${v ? ' · <span class="dt">' + esc(fdt(v.at)) + '</span>' : ''}</div>`; }).join('')}
-      ${n ? '' : '<div class="xs bad">There are no voters.</div>'}</div>`;
+    const dec = r.vote.decided;
+    return `<div class="vwin"><div class="row" style="justify-content:space-between"><b>🗳️ Voting window</b>${api.voteTag(r)}</div>
+      <div class="xs mute"><span>Opened</span> <span class="dt">${esc(fdt(r.vote.openedAt))}</span> · 🤖 <span>System suggestion from the common fund</span> <b class="num">${rs(r.vote.com || 0)}</b></div>
+      ${(r.vote.voters || []).map(u => { const v = vs.find(x => x.uid === u); return `<div class="vv"><span>${v ? (v.choice === 'yes' ? '✅' : '❌') : '⏳'}</span><div style="flex:1"><b>${esc(nameOf(u))}</b>${v ? ` · ${v.choice === 'yes' ? `<span>proposes</span> <b class="num">${rs(v.amount ?? r.vote.com)}</b>` : '<span>says no</span>'} · <span class="dt xs">${esc(fdt(v.at))}</span>${v.comment ? `<div class="sm vc" data-notr>“${esc(v.comment)}”</div>` : ''}` : ' · <span class="mute">not voted yet</span>'}</div></div>`; }).join('')}
+      ${n ? '' : '<div class="xs bad">There are no voters.</div>'}
+      ${vs.filter(v => v.choice === 'opinion').map(v => `<div class="vv adv"><span>💡</span><div style="flex:1"><b>${esc(nameOf(v.uid))}</b> · <span>${esc(L.ADVISOR_TITLE.en)}</span>${v.amount ? ` · <span>suggests</span> <b class="num">${rs(v.amount)}</b>` : ''} · <span class="dt xs">${esc(fdt(v.at))}</span>${v.comment ? `<div class="sm vc" data-notr>“${esc(v.comment)}”</div>` : ''}</div></div>`).join('')}
+      ${dec ? `<div class="vdec">${dec.com > 0 ? `<span>Decided by the voters</span>: <b class="num">${rs(dec.com)}</b> <span>from the common fund</span>` : '<span>The voters did not agree to pay from the common fund.</span>'} <span class="xs mute">(${dec.yes} <span>yes</span>, ${dec.no} <span>no</span>)</span><div class="xs mute">Now with the Chairman for final approval.</div></div>` : ''}
+      ${isAdmin() && r.vote.status === 'open' && vs.length ? '<button type="button" class="sm" data-act="closeVote" data-id="' + esc(r.id) + '">Close voting now and count the votes</button>' : ''}</div>`;
   };
-  api.openVote = async (r, amounts) => {
-    const voters = S.users.filter(u => u.status === 'approved' && u.voting && !u.lapsed && u.uid !== (S.owner?.uid || uid())).map(u => u.uid);
-    if (!voters.length) { toast('There are no voters. Decide yourself.'); return; }
+  api.openVote = async (r, amounts, opt = {}) => {
+    const voters = S.users.filter(u => u.status === 'approved' && (u.founder || (u.voting && !u.lapsed)) && u.uid !== (S.owner?.uid || uid()) && !caseOf(r, u.uid)).map(u => u.uid);
+    if (!voters.length) { if (!opt.quiet) toast('There are no voters. Decide yourself.'); return; }
     try {
       await dbApi.update('requests', r.id, { inVote: true, vote: { status: 'open', own: amounts.own || 0, fam: amounts.fam || 0, com: amounts.com || 0, skip: amounts.skip || [], voters, openedAt: now(), openedBy: uid() }, updatedAt: now() });
-      for (const v of voters) X().notify?.(v, `Your vote is needed: ${OCC[r.occasion] || 'help'} for ${r.personName || ''}`, `${rs(r.amountNeeded)} asked; ${rs(amounts.com)} from the common fund. Open ${S.users.find(u => u.uid === v)?.founder ? 'the Founders\' room' : 'the ' + VT + ' office'} to approve or decline.`, 'poll', `vote-${r.id}-${v}`);
-      toast('Sent to the voters. Everyone was notified.');
+      for (const v of voters) X().notify?.(v, `Your vote is needed: ${OCC[r.occasion] || 'help'} for ${r.personName || ''}`, `Vote on ${rs(amounts.com)} from the common fund (total need ${rs(r.amountNeeded)}; the own withdrawal needs no vote). Open ${S.users.find(u => u.uid === v)?.founder ? 'the Trustees\' room' : 'the Council room'} to approve or decline.`, 'poll', `vote-${r.id}-${v}`);
+      for (const a of S.users.filter(u => u.status === 'approved' && u.advisor && !voters.includes(u.uid) && !caseOf(r, u.uid)).map(u => u.uid)) X().notify?.(a, `Your opinion is welcome: ${OCC[r.occasion] || 'help'} for ${r.personName || ''}`, `The voters decide on ${rs(amounts.com)} from the common fund. As an ${L.ADVISOR_TITLE.en} you can give your opinion and a suggested amount in the Council room.`, 'poll', `op-${r.id}-${a}`);
+      if (!opt.quiet) toast('Sent to the voters. Everyone was notified.');
     } catch (e) { toast(friendly(e)); }
   };
-  // the admin app watches the votes: all yes → recorded by itself; any no → the admin decides
+  // the Chairman app counts the votes. When everyone has voted (or the Chairman closes the window), the decided amount
+  // is the middle (median) of the amounts the "yes" voters proposed, if most voters said yes; otherwise nothing from the
+  // common fund. The decision then waits for the Chairman's final approval: nothing is paid by itself.
   const doing = new Set();
+  const median = a => { const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length ? (b.length % 2 ? b[m] : Math.round((b[m - 1] + b[m]) / 2)) : 0; };
+  async function decide(r, force) {
+    const vs = votesOf(r.id), voters = r.vote.voters || [], mine = vs.filter(v => voters.includes(v.uid));
+    const yes = mine.filter(v => v.choice === 'yes'), no = mine.filter(v => v.choice === 'no').length;
+    if (!force && mine.length < voters.length) { if ((r.vote.yes || 0) !== yes.length || (r.vote.no || 0) !== no) dbApi.update('requests', r.id, { 'vote.yes': yes.length, 'vote.no': no, updatedAt: now() }).catch(() => {}); return; }
+    const com = yes.length > no ? Math.round(median(yes.map(v => +(v.amount ?? r.vote.com) || 0)) / 100) * 100 : 0;
+    await dbApi.update('requests', r.id, { 'vote.status': 'decided', 'vote.yes': yes.length, 'vote.no': no, 'vote.decided': { com, yes: yes.length, no, at: Date.now() }, updatedAt: now() });
+    X().notify?.(S.owner?.uid || uid(), 'Voting finished: your approval is needed', `${r.personName}: ${com > 0 ? rs(com) + ' from the common fund decided by the voters' : 'the voters did not agree'} (${yes.length} yes, ${no} no). Open Support requests to approve or decline.`, 'request');
+  }
   async function tally(id) {
     if (!isAdmin()) return;
     const r = S.requests.find(x => x.id === id); if (!r?.vote || r.status !== 'pending' || r.vote.status !== 'open' || doing.has(id)) return;
-    const vs = votesOf(id), voters = r.vote.voters || [];
-    const yes = voters.filter(u => vs.some(v => v.uid === u && v.choice === 'yes')).length, no = vs.filter(v => v.choice === 'no').length;
-    if (no > 0) { doing.add(id); try { await dbApi.update('requests', id, { 'vote.status': 'admin', 'vote.yes': yes, 'vote.no': no, updatedAt: now() }); X().notify?.(S.owner?.uid || uid(), 'A voter declined a help request', `${r.personName}: ${yes} yes, ${no} no. You decide.`, 'request'); } finally { doing.delete(id); } return; }
-    if (yes < voters.length || !voters.length) { if ((r.vote.yes || 0) !== yes) dbApi.update('requests', id, { 'vote.yes': yes, updatedAt: now() }).catch(() => {}); return; }
-    doing.add(id);
-    try {
-      const pl = X().planFor(r, r.vote.skip || []); const { st } = ctx.fund();
-      if (!pl) throw new Error('gone');
-      const own = Math.min(r.vote.own || 0, pl.ownBalance), fam = Math.min(r.vote.fam || 0, pl.familyAvailable), com = Math.min(r.vote.com || 0, st.pool);
-      if (own + fam + com < (r.vote.own || 0) + (r.vote.fam || 0) + (r.vote.com || 0)) { await dbApi.update('requests', id, { 'vote.status': 'admin', 'vote.yes': yes, 'vote.note': 'Balances changed', updatedAt: now() }); return; }
-      await X().executePlan(r, pl, { own, fam, com }, 'Approved by all voters', { byVoters: true, override: true });
-      toast(`${r.personName}: approved by all voters and recorded.`);
-    } catch (e) { console.error(e); } finally { doing.delete(id); }
+    doing.add(id); try { await decide(r, false); } catch (e) { console.error(e); } finally { doing.delete(id); }
   }
+  ACT.closeVote = async t => {
+    const r = S.requests.find(x => x.id === t.dataset.id); if (!r?.vote || r.vote.status !== 'open') return;
+    if (!window.confirm('Close the voting window now and count the votes given so far?')) return;
+    try { await decide(r, true); X().reviewRequest?.(r.id); } catch (e) { toast(friendly(e)); }
+  };
   ACT.reqVote = async t => {
     const id = t.dataset.id, choice = t.dataset.c, r = D().requests.find(x => x.id === id);
     if (!r || r.vote?.status !== 'open') return toast('This decision is closed.');
-    if (!window.confirm(choice === 'yes' ? `Approve ${rs(r.vote.com)} from the common fund for ${r.personName}?` : `Decline the help for ${r.personName}?`)) return;
-    try { await dbApi.setSub('requests', id, 'votes', uid(), { uid: uid(), name: S.me.name, choice, at: now() }); toast('Your vote is recorded.'); } catch (e) { toast(friendly(e)); }
+    const amt = Math.max(0, Math.round(+($(`#va-${id}`)?.value ?? r.vote.com) || 0)), comment = ($(`#vc-${id}`)?.value || '').trim().slice(0, 500);
+    if (choice === 'yes' && !(amt > 0)) return toast('Write the amount you agree to from the common fund.');
+    if (choice !== 'no' && amt) { const bad = api.authCheck(r, amt); if (bad) return toast(bad); }
+    if (choice === 'opinion') {
+      if (!comment && !amt) return toast('Write your opinion or a suggested amount.');
+      if (!window.confirm(`Your opinion on support for ${r.personName} goes to the voters and the Chairman. You cannot change it later.`)) return;
+      try { await dbApi.setSub('requests', id, 'votes', uid(), { uid: uid(), name: S.me.name, choice: 'opinion', amount: amt, comment, at: now() }); toast('Your opinion is shared.'); } catch (e) { toast(friendly(e)); }
+      return;
+    }
+    if (!window.confirm(choice === 'yes' ? `Your vote: yes, ${rs(amt)} from the common fund for ${r.personName}. You cannot change it later.` : `Your vote: no common fund support for ${r.personName}. You cannot change it later.`)) return;
+    try { await dbApi.setSub('requests', id, 'votes', uid(), { uid: uid(), name: S.me.name, choice, amount: choice === 'yes' ? amt : 0, comment, at: now() }); toast('Your vote is recorded.'); } catch (e) { toast(friendly(e)); }
   };
 
   /* ---------- the dashboard ---------- */
@@ -85,30 +109,36 @@ export function installCouncil(ctx) {
      <div class="row xs"><span><i class="lg" style="background:var(--ok)"></i> Money in</span><span><i class="lg" style="background:var(--bad)"></i> Money out</span></div>`;
   }
   VIEWS.council = () => {
-    const c = cfg(), d = D(), st = L.fundState(c, d.entries), founder = !!S.me?.founder || superAdmin(), title = founder ? 'Founders\' room' : VT + ' office';
-    const openVotes = d.requests.filter(r => r.status === 'pending' && r.vote && ['open', 'admin'].includes(r.vote.status));
-    const myTurn = openVotes.filter(r => r.vote.status === 'open' && (r.vote.voters || []).includes(uid()) && !votesOf(r.id).some(v => v.uid === uid()));
+    const c = cfg(), d = D(), st = L.fundState(c, d.entries), founder = !!S.me?.founder || superAdmin(), adv = !founder && !canVote() && !!S.me?.advisor, title = superAdmin() ? 'Council room' : 'Fund overview';   // the tab's own name; the role shows under it
+    const openVotes = d.requests.filter(r => r.status === 'pending' && r.vote && ['open', 'admin', 'decided'].includes(r.vote.status));
+    const myTurn = openVotes.filter(r => r.vote.status === 'open' && ((r.vote.voters || []).includes(uid()) || adv) && !votesOf(r.id).some(v => v.uid === uid()));
     const polls = S.polls.filter(p => p.status === 'open'), pollTurn = polls.filter(p => canVote() && !(S.votes[p.id] || []).some(v => v.uid === uid()));
-    const tabs = [['desk', 'Desk'], ['funds', 'Family funds'], ['ledger', 'Ledger'], ['requests', 'All requests'], ['report', 'Yearly report'], ['history', 'My votes']];
-    const head = `<div class="council ${founder ? 'gold' : 'ameen'}"><div class="crest" aria-hidden="true">${founder ? '👑' : '🛡️'}</div><div style="flex:1"><div class="xs" style="opacity:.85;letter-spacing:.08em;text-transform:uppercase">${esc(c.fundName)}</div><h2>${esc(title)}</h2>
-      <div class="sm" style="opacity:.9">${founder ? 'You are one of the founders. You see the whole fund and decide together.' : `As an ${VT} you guard the fund: you see everything and vote on the big decisions.`}</div></div>
-      <div class="ctr"><b class="num">${myTurn.length + pollTurn.length}</b><span class="xs">waiting for you</span></div></div>
+    const tabs = [['desk', 'Overview'], ['funds', 'Family funds'], ['ledger', 'Ledger'], ['report', 'Yearly report'], ['history', 'My votes']];   // files, votes and polls are worked on My Desk
+    const head = `<div class="council ${founder ? 'gold' : 'ameen'}"><div class="crest" aria-hidden="true">${superAdmin() ? '🛡️' : founder ? '👑' : adv ? '💡' : '⚖️'}</div><div style="flex:1"><div class="xs" style="opacity:.85;letter-spacing:.08em;text-transform:uppercase">${esc(superAdmin() ? L.CHAIR_TITLE.en : founder ? L.TRUSTEE_TITLE.en : adv ? L.ADVISOR_TITLE.en : L.VOTER_TITLE.en)}</div><h2>${esc(title)}</h2>
+      <div class="sm" style="opacity:.9">${superAdmin() ? 'Chairman: custodian of the fund. Final approval and veto on every support.' : founder ? 'You are a Trustee for life. You see the whole fund and vote on support from the common fund.' : adv ? `As an ${L.ADVISOR_TITLE.en} you see the whole fund and give your opinion on support requests.` : `As a ${VT} you guard the fund: you see everything and vote on support from the common fund.`}</div></div>
+      <div class="ctr"><b class="num">${myTurn.length + pollTurn.length + (X().putUpInbox?.() || []).length}</b><span class="xs">waiting for you</span></div></div>
       <nav class="subnav" aria-label="Council">${tabs.map(([k, l]) => `<button data-act="cTab" data-t="${k}"${CS.tab === k ? ' aria-current="page" class="pri"' : ''}>${esc(l)}</button>`).join('')}</nav>`;
-    return head + (PANE[CS.tab] || PANE.desk)({ c, d, st, myTurn, openVotes, polls, pollTurn });
+    const waitNote = !isAdmin() && !S.cInfo ? '<div class="banner">The family summary (people, dues, family funds) is prepared by the Chairman\'s app. It appears here after the Chairman opens the app.</div>' : '';
+    return head + waitNote + (PANE[CS.tab] || PANE.desk)({ c, d, st, myTurn, openVotes, polls, pollTurn, adv });
   };
   ACT.cTab = t => { CS.tab = t.dataset.t; render(); };
+  // the work of a file (in-tray, polls to vote on, all files): shown on My Desk, where the work is done
+  api.workCards = () => {
+    const tray = api.inTray(), inProg = api.filesInProgress(tray);
+    const pollTurn = (S.polls || []).filter(p => p.status === 'open' && canVote() && !(S.votes[p.id] || []).some(v => v.uid === uid()));
+    return `<div class="card office"><div class="head" style="margin-bottom:6px"><h3>📥 In-tray: files waiting for your action</h3><button data-act="newRequest">+ Offer support to a family member</button></div>
+        ${tray.length ? `<div class="scroll"><table class="ftable"><tr><th>File no.</th><th>Subject</th><th>Received</th><th>Stage</th><th></th></tr>${tray.map(({ r, why }) => `<tr><td class="num">${esc(api.fileNo(r))}</td><td><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> ${esc(r.personName || '')}<div class="xs mute">${esc(why)}</div></td><td class="xs"><span class="dt">${esc(fdt(r.createdAt))}</span></td><td>${api.stagePill(r)}</td><td><button class="pri sm" data-act="openFile" data-id="${esc(r.id)}">Open file</button></td></tr>`).join('')}</table></div>` : '<p class="ok sm" style="margin:6px 0 0">Your in-tray is clear. JazakAllah.</p>'}
+        ${pollTurn.map(p => `<div class="li"><div class="t"><b>${esc(p.question)}</b><div class="mute sm">Poll${p.closesOn ? ' · <span>closes</span> ' + esc(fdate(p.closesOn)) : ''}</div></div><div class="a">${p.options.map((o, i) => `<button ${i === 0 ? 'class="pri"' : ''} data-act="vote" data-id="${esc(p.id)}" data-i="${i}">${esc(o)}</button>`).join(' ')}</div></div>`).join('')}</div>
+       ${true ? `<div class="card office"><div class="head" style="margin-bottom:6px"><h3>📂 All files</h3><div class="row" style="gap:4px">${[['open', 'Open'], ['closed', 'Decided'], ['all', 'All']].map(([f, l]) => `<button class="sm ${AF.f === f ? 'pri' : ''}" data-act="afFilter" data-f="${f}">${l}</button>`).join('')}</div></div><p class="xs mute" style="margin:0 0 6px">Every family's request. Open a file to read the noting sheet and the system's reasons, and give your opinion; the Chairman gives the final decision.</p>${!inProg.length ? '<p class="mute sm">No files here.</p>' : ''}<div class="scroll"><table class="ftable"><tr><th>File no.</th><th>Subject</th><th>Stage</th><th></th></tr>${inProg.map(r => `<tr><td class="num">${esc(api.fileNo(r))}</td><td><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> ${esc(r.personName || '')}${ownCase(r) ? ' <span class="tag acc">Your own case</span>' : ''}</td><td>${api.stagePill(r)}</td><td><button class="sm" data-act="openFile" data-id="${esc(r.id)}">Open file</button></td></tr>`).join('')}</table></div></div>` : ''}`;
+  };
   const PANE = {
-    desk: ({ c, d, st, myTurn, openVotes, polls, pollTurn }) => {
+    desk: ({ c, d, st, myTurn, openVotes, polls, pollTurn, adv }) => {
       const tg = X().targetFromPub?.() || null, m12 = L.last12(d.entries);
       const mem = d.persons.filter(p => p.isMember && !p.deathDate);
       const dues = isAdmin() ? mem.map(p => ({ p, o: L.personDues(c, p, d.entries).overdue.length })) : mem.map(p => ({ p, o: p.overdue || 0 }));
       const upto = dues.filter(x => !x.o).length, health = mem.length ? Math.round(upto / mem.length * 100) : 100;
       const fam = familyRows(d).sort((a, b) => b.commonYear - a.commonYear).slice(0, 5);
-      return `<div class="card"><h3>Decisions waiting for you</h3>
-        ${myTurn.map(r => `<div class="li"><div class="t"><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> ${esc(r.personName || '')}<div class="mute sm">${rs(r.amountNeeded)} <span>asked</span> · ${rs(r.vote.com)} <span>from the common fund</span> · <span class="dt">${esc(fdt(r.vote.openedAt))}</span></div>${r.details ? `<div class="xs">${esc(r.details.slice(0, 120))}</div>` : ''}</div><div class="a"><button class="pri" data-act="reqVote" data-id="${esc(r.id)}" data-c="yes">Approve</button> <button class="danger" data-act="reqVote" data-id="${esc(r.id)}" data-c="no">Decline</button></div></div>`).join('')}
-        ${pollTurn.map(p => `<div class="li"><div class="t"><b>${esc(p.question)}</b><div class="mute sm">Poll${p.closesOn ? ' · <span>closes</span> ' + esc(fdate(p.closesOn)) : ''}</div></div><div class="a">${p.options.map((o, i) => `<button ${i === 0 ? 'class="pri"' : ''} data-act="vote" data-id="${esc(p.id)}" data-i="${i}">${esc(o)}</button>`).join(' ')}</div></div>`).join('')}
-        ${myTurn.length + pollTurn.length ? '' : '<p class="ok sm" style="margin:6px 0 0">Nothing is waiting for you. JazakAllah.</p>'}
-        ${openVotes.filter(r => !myTurn.includes(r)).map(r => `<div class="li"><div class="t">${esc(OCC[r.occasion] || '')} <span>for</span> ${esc(r.personName || '')} ${api.voteTag(r)}</div><div class="a num">${num(r.vote.com)}</div></div>`).join('')}</div>
+      return `
        <div class="kpis tiles">
         <div class="card"><span>Common fund</span><b class="num">${num(st.total)}</b><span class="xs">Reserve ${num(st.reserve)} · Help Pool ${num(st.pool)}</span></div>
         <div class="card"><span>Protected for death & medical</span><b class="num">${num(st.protectedAmt)}</b><span class="xs">${Math.round((c.protectPct || 0) * 100)}% <span>of the Help Pool</span></span></div>
@@ -118,18 +148,19 @@ export function installCouncil(ctx) {
         <div class="card"><span>Special & Qurbani funds</span><b class="num">${num(st.special)}</b><span class="xs">kept apart</span></div>
        </div>
        ${tg ? X().targetCard(tg) : ''}
+       ${X().holdingsCard?.() || ''}
        <div class="card"><h3>Money in and out, last 12 months</h3>${bars(m12)}</div>
        <div class="grid">
         <div class="card"><h3>Top families this year</h3><p class="mute xs" style="margin:2px 0 6px">By what they gave to the common fund in ${new Date().getFullYear()}.</p>${fam.map((f, i) => `<div class="li"><div class="t"><b>${i + 1}. ${esc(f.name)}</b></div><div class="a num ok">${num(f.commonYear)}</div></div>`).join('') || '<p class="mute sm">No data yet.</p>'}</div>
         <div class="card"><h3>Help by occasion, ${new Date().getFullYear()}</h3>${Object.keys(OCC).map(k => { let n = 0, a = 0; for (const e of L.live(d.entries)) if (e.type === 'help' && e.occasion === k && String(e.date).startsWith(String(new Date().getFullYear()))) { n++; a += e.amount; } return `<div class="li"><div class="t">${OCC[k]}<div class="mute xs">${n} <span>cases</span></div></div><div class="a num">${num(a)}</div></div>`; }).join('')}</div>
         <div class="card"><h3>Overdue dues</h3>${dues.filter(x => x.o).sort((a, b) => b.o - a.o).slice(0, 8).map(x => `<div class="li"><div class="t">${esc(x.p.fullName)}</div><div class="a bad">${x.o} <span>month(s)</span></div></div>`).join('') || '<p class="ok sm">Everybody is up to date.</p>'}</div>
        </div>
-       ${!isAdmin() && S.cInfo?.updatedAt ? `<p class="mute xs">Family summary updated <span class="dt">${esc(fdt(S.cInfo.updatedAt))}</span>. CNIC, phone, address and receipt pictures are seen only by the admin.</p>` : ''}`;
+       ${!isAdmin() && S.cInfo?.updatedAt ? `<p class="mute xs">Family summary updated <span class="dt">${esc(fdt(S.cInfo.updatedAt))}</span>. CNIC, phone, address and receipt pictures are seen only by the Chairman.</p>` : ''}`;
     },
     funds: ({ d }) => {
       const rows = familyRows(d).sort((a, b) => b.personal - a.personal);
       return `<div class="card"><input id="cQ" placeholder="Search a family or a name" value="${esc(CS.q)}" aria-label="Search"></div>${rows.filter(r => !CS.q || (r.name + ' ' + r.people.map(p => p.fullName).join(' ')).toLowerCase().includes(CS.q.toLowerCase())).map(r => `<div class="card"><div class="head" style="margin-bottom:4px"><h3>${esc(r.name)}</h3><b class="num">${num(r.personal)}</b></div><div class="mute xs"><span>to the common fund</span> ${num(r.commonGiven)} · <span>this year</span> ${num(r.commonYear)}</div>
-        ${r.people.map(p => `<div class="li"><div class="t"><span class="row" style="gap:8px;flex-wrap:nowrap">${avatar({ personId: p.id, name: p.fullName }, 28)}<span>${esc(p.fullName)} <span class="mute xs">${esc(p.relation || '')}</span>${p.isMember ? '' : ' <span class="xs mute">· not a member</span>'}</span></span></div><div class="a num">${num(p.personal)}<div class="mute xs">${num(p.commonGiven)} <span>common</span></div></div></div>`).join('')}</div>`).join('') || '<div class="card"><p class="mute">The family summary will appear here after the admin opens the app.</p></div>'}`;
+        ${r.people.map(p => `<div class="li"><div class="t"><span class="row" style="gap:8px;flex-wrap:nowrap">${avatar({ personId: p.id, name: p.fullName }, 28)}<span>${esc(p.fullName)} <span class="mute xs">${esc(p.relation || '')}</span>${p.isMember ? '' : ' <span class="xs mute">· not a member</span>'}</span></span></div><div class="a num">${num(p.personal)}<div class="mute xs">${num(p.commonGiven)} <span>common</span></div></div></div>`).join('')}</div>`).join('') || '<div class="card"><p class="mute">The family summary will appear here after the Chairman opens the app.</p></div>'}`;
     },
     ledger: ({ d }) => {
       const q = CS.q.toLowerCase(), list = d.entries.filter(e => String(e.date).startsWith(CS.year) && (!q || [e.receiptNo, nameOf(e.uid), e.donorName, e.personName, e.note].join(' ').toLowerCase().includes(q))).slice().reverse();
@@ -157,5 +188,197 @@ export function installCouncil(ctx) {
     if (live) return L.familyFunds(d.households, d.persons, d.entries, Y).map(r => ({ name: r.h.name, personal: r.personal, commonGiven: r.commonGiven, commonYear: r.commonYear, people: r.people.map(x => ({ ...x.p, personal: Math.round(x.t.personal), commonGiven: Math.round(x.t.commonGiven) })) }));
     return d.households.map(h => { const ps = d.persons.filter(p => p.householdId === h.id); const s = k => ps.reduce((a, p) => a + (p[k] || 0), 0); return { name: h.name, personal: s('personal'), commonGiven: s('commonGiven'), commonYear: s('commonYear'), people: ps }; });
   }
+  /* ---------- the office: files, seals, the noting sheet and each officer's action panel ---------- */
+  const watchingRm = {};
+  // conflict of interest: an official's own case, or their own household's, is treated like any member's: status only, no vote
+  const caseOf = (r, u) => !!u && ((r.uid === u && !r.raisedFor) || (!!r.householdId && (S.households || []).some(h => h.id === r.householdId && h.ownerUid === u)) || (!!r.personId && ctx.personById(r.personId)?.userUid === u));
+  const ownCase = r => !superAdmin() && caseOf(r, uid());
+  api.caseOf = caseOf; api.ownCase = ownCase;
+  // the Chairman may approve his own and his family's cases; such files are always marked so that the Trustees see it
+  api.isChairCase = r => { const ch = S.owner?.uid || (superAdmin() ? uid() : ''); return !!ch && caseOf(r, ch); };
+  api.isChairFamily = p => { const ch = S.owner?.uid || (superAdmin() ? uid() : ''); if (!ch || !p) return false; return p.userUid === ch || (S.households || []).some(h => h.id === p.householdId && h.ownerUid === ch); };
+  api.watchRemarks = () => {
+    if (!(isAdmin() || isCouncil())) return;
+    const reqs = isAdmin() ? S.requests : S.cRequests;
+    for (const r of reqs) {
+      if (watchingRm[r.id] || r.outside || ownCase(r)) continue;
+      if (r.status !== 'pending' && L.toMs(r.createdAt) < Date.now() - 400 * 864e5) continue;
+      watchingRm[r.id] = dbApi.listenSub('requests', r.id, 'remarks', d => { S.reqRemarks[r.id] = d; schedule(); }, () => {});
+      // the officials' part of the file (system reasons, earlier votes, the Chairman's full record): never readable by the member
+      dbApi.listenSub('requests', r.id, 'desk', d => { (S.reqDesk = S.reqDesk || {})[r.id] = Object.fromEntries(d.map(x => [x.id, x])); schedule(); }, () => {});
+    }
+  };
+  const remarksOf = id => (S.reqRemarks || {})[id] || [];
+  api.fileNo = r => `FWF/${String(r.createdAt?.toDate ? r.createdAt.toDate().getFullYear() : new Date(L.toMs(r.createdAt) || Date.now()).getFullYear())}/${String(r.id).slice(-5).toUpperCase()}`;
+  const myOffice = () => superAdmin() ? 'chair' : S.me?.founder ? 'trustee' : (S.me?.voting && !S.me?.lapsed) ? 'council' : S.me?.advisor ? 'advisor' : 'member';
+  const OFF = { chair: ['🛡️', L.CHAIR_TITLE.en, 'Office of the Chairman'], trustee: ['👑', L.TRUSTEE_TITLE.en, 'Desk of a Trustee'], council: ['⚖️', L.VOTER_TITLE.en, 'Desk of a Council Member'], advisor: ['💡', L.ADVISOR_TITLE.en, 'Desk of an Advisor'], member: ['👤', 'Member', 'Member'] };
+  api.seal = (k = myOffice()) => { const [ic, t] = OFF[k] || OFF.member; return `<div class="seal s-${k}" aria-hidden="true"><span class="si">${ic}</span><span class="sn">${esc(t)}</span><span class="sf">${esc(cfg().fundName)}</span></div>`; };
+  api.stageOf = r => {
+    if (r.status === 'paid') return 'approved'; if (r.status === 'rejected') return 'declined'; if (r.status === 'cancelled') return 'cancelled';
+    if (r.putUp?.action === 'return') return 'returned';
+    if (!r.outside && L.caseTimeline(cfg(), r).urgent && r.vote?.status !== 'open') return 'chair';   // a death or the ICU: straight to the Chairman
+    if (r.vote?.status === 'open') return 'vote';
+    if (!r.outside && cfg().putUpRequired !== false && r.uid !== (S.owner?.uid || '') && !['ok', 'skipped'].includes(r.verify?.status) && !r.putUp) return 'verify';
+    if (!r.outside && cfg().putUpRequired !== false && r.uid !== (S.owner?.uid || '') && (!r.putUp || r.putUp.action === 'back')) return 'recommend';
+    return 'chair';
+  };
+  const STAGE = { verify: ['Verification', 'acc'], vofficer: ['Verification', 'acc'], recommend: ['Awaiting recommendation', 'acc'], vote: ['With the voters', 'acc'], chair: ['With the Chairman', 'warn'], returned: ['Returned to the member', ''], approved: ['Approved', 'ok'], declined: ['Declined', 'bad'], cancelled: ['Cancelled', ''] };
+  api.stagePill = r => { const [t, k] = STAGE[api.stageOf(r)] || ['', '']; return `<span class="tag ${k}">${esc(t)}</span>`; };
+  const official = () => !isAdmin() && isCouncil();
+  const isVoterOn = r => (r.vote?.voters || []).includes(uid()) && !ownCase(r);
+  const voted = r => votesOf(r.id).some(v => v.uid === uid());
+  const AF = { f: 'open' };
+  ACT.afFilter = t => { AF.f = t.dataset.f; ctx.render(); };
+  // verification: an Advisor checks the case if one is available, else a Council Member, else a Trustee (never on their own case)
+  const tierOf = u => u.role === 'Trustee' || u.role === L.TRUSTEE_TITLE.en ? 'trustee' : u.role === L.VOTER_TITLE.en ? 'council' : u.role === L.ADVISOR_TITLE.en ? 'advisor' : '';
+  // Verification Officers (named by the Chairman) come first; then Advisor, Council Member, Trustee
+  api.verifyTier = r => { const done = r.verify?.by || [], dir = (S.pubDir?.list || []).filter(u => u.uid !== (S.owner?.uid || '') && !caseOf(r, u.uid) && !done.includes(u.uid)); if (dir.some(u => u.verifier)) return 'officer'; for (const t of ['advisor', 'council', 'trustee']) if (dir.some(u => tierOf(u) === t)) return t; return 'trustee'; };
+  const myTier = t => S.me?.verifier && t === 'officer' ? 'officer' : S.me?.founder ? 'trustee' : canVote() ? 'council' : S.me?.advisor ? 'advisor' : '';
+  api.canVerify = r => (official() || !!S.me?.verifier) && !ownCase(r) && (myTier(api.verifyTier(r)) === api.verifyTier(r) || !!r.escalate?.verify) && !((r.verify?.by || []).includes(uid()));
+  api.docsOf = id => (S.caseDocs || []).filter(d => d.rid === id).sort((a, b) => L.toMs(a.at) - L.toMs(b.at));
+  api.docsHtml = r => { const ds = api.docsOf(r.id); return `<div class="docs"><b class="sm">📎 <span>Documents</span> (${ds.length})</b>${ds.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">${ds.map(d => `<a href="#" data-act="docView" data-id="${esc(d.id)}" class="doc"><img src="${esc(d.img)}" alt="${esc(d.name || 'Document')}" style="width:72px;height:72px;object-fit:cover;border-radius:8px"></a>`).join('')}</div>` : '<p class="xs mute" style="margin:2px 0 0">No documents yet.</p>'}</div>`; };
+  ACT.docView = (t, ev) => { ev?.preventDefault(); const d = (S.caseDocs || []).find(x => x.id === t.dataset.id); if (!d) return; if (!/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(String(d.img || ''))) return toast('This picture cannot be shown.'); const w = window.open(''); if (w) { w.document.title = String(d.name || 'Document'); const im = w.document.createElement('img'); im.src = d.img; im.style.maxWidth = '100%'; w.document.body.appendChild(im); } };
+  api.inTray = () => {
+    const d = D(), out = [];
+    for (const r of d.requests.filter(x => x.status === 'pending' && !x.outside && !ownCase(x))) {
+      const st = api.stageOf(r);
+      if (isAdmin()) { if (st === 'chair') out.push({ r, why: r.vote?.status === 'decided' ? 'The voters have decided: your final decision is needed' : 'Waiting for your final decision' }); else if (st === 'recommend') out.push({ r, why: 'Awaiting recommendation (you can decide directly)' }); else if (st === 'verify') out.push({ r, why: 'Being verified (in an emergency you can approve directly)', low: true }); else if (st === 'vote') out.push({ r, why: 'With the voters (you can decide now)', low: true }); continue; }
+      if (!official()) continue;
+      if (st === 'verify' && api.canVerify(r)) out.push({ r, why: r.verify?.status === 'docs' ? 'Documents asked: check them when they come' : r.verify?.status === 'partial' ? 'One officer verified: the second verification is needed' : 'Verify the case: documents and amount' });
+      else if (st === 'recommend' && r.uid !== uid()) out.push({ r, why: r.putUp?.action === 'back' ? 'Sent back by the Chairman for review' : 'Waiting for your recommendation' });
+      else if (st === 'vote' && isVoterOn(r) && !voted(r)) out.push({ r, why: 'Your vote is needed' });
+      else if (st === 'vote' && !canVote() && S.me?.advisor && !voted(r)) out.push({ r, why: 'Your opinion is welcome' });
+    }
+    return out.sort((a, b) => L.toMs(a.r.createdAt) - L.toMs(b.r.createdAt));
+  };
+  api.filesInProgress = tray => { const ids = new Set((tray || []).map(x => x.r.id)); return D().requests.filter(r => (!r.outside || S.me?.founder) && !ids.has(r.id) && (AF.f === 'all' || (AF.f === 'open' ? r.status === 'pending' : r.status !== 'pending'))).sort((a, b) => L.toMs(b.createdAt) - L.toMs(a.createdAt)).slice(0, 60); };
+  const ACTN = { verified: 'Verified', docs: 'Documents asked', request: 'Request submitted', raised: 'Support raised', recommend: 'Recommended and put up', return: 'Returned with remarks', comment: 'Remarks', back: 'Sent back for review', approve: 'Approved', decline: 'Declined', yes: 'Voted yes', no: 'Voted no', opinion: 'Opinion', decided: 'Voting closed' };
+  api.notingSheet = r => {
+    const rows = [], title = u => { const x = (S.pubDir?.list || []).find(y => y.uid === u)?.role; return x || ''; };
+    rows.push({ at: L.toMs(r.createdAt), name: r.raisedFor ? (r.raisedByName || nameOf(r.uid)) : (nameOf(r.uid) || ''), title: title(r.uid), a: r.raisedFor ? 'raised' : 'request', note: r.details || '', amount: r.amountNeeded });
+    const rm = remarksOf(r.id);
+    if (r.putUp && !rm.some(x => x.uid === r.putUp.by && ['recommend', 'return'].includes(x.action))) rows.push({ at: L.toMs(r.putUp.at), name: r.putUp.name || nameOf(r.putUp.by), nameX: r.putUp.name, title: r.putUp.title, a: r.putUp.action === 'return' ? 'return' : r.putUp.action === 'back' ? 'back' : 'recommend', note: r.putUp.note, amount: r.putUp.amount });
+    for (const x of rm) rows.push({ at: L.toMs(x.at), name: x.name, title: x.title, a: x.action, note: x.note, amount: x.amount });
+    for (const v of [...(r.pastVotes || []), ...((S.reqDesk || {})[r.id]?.past?.votes || []), ...votesOf(r.id)]) rows.push({ at: L.toMs(v.at), name: v.name || nameOf(v.uid), title: title(v.uid), a: v.choice, note: v.comment || '', amount: v.choice === 'no' ? 0 : v.amount });
+    if (r.vote?.decided) rows.push({ at: +r.vote.decided.at || 0, name: 'System', title: '', a: 'decided', note: `${r.vote.decided.yes} yes, ${r.vote.decided.no} no`, amount: r.vote.decided.com });
+    if (!rm.some(x => ['approve', 'decline'].includes(x.action))) {
+      if (r.status === 'paid') rows.push({ at: L.toMs(r.decidedAt || r.updatedAt), name: nameOf(r.decidedBy) || L.CHAIR_TITLE.en, title: L.CHAIR_TITLE.en, a: 'approve', note: (S.reqDesk || {})[r.id]?.chair?.note || r.chairDecision?.note || r.adminNote || '', amount: r.approvedAmount });
+      if (r.status === 'rejected') rows.push({ at: L.toMs(r.decidedAt), name: nameOf(r.decidedBy) || L.CHAIR_TITLE.en, title: L.CHAIR_TITLE.en, a: 'decline', note: r.adminNote || '', amount: 0 });
+    }
+    rows.sort((a, b) => a.at - b.at);
+    return `<div class="noting"><div class="nh">📝 <span>Noting sheet</span> <span class="xs mute">· <span>every remark and recommendation, in order</span></span></div>
+      <div class="scroll"><table class="ftable nt"><tr><th>No.</th><th>Date</th><th>Officer</th><th>Action</th><th>Remarks</th><th>Amount</th></tr>${rows.map((x, i) => `<tr class="a-${x.a}"><td class="num">${i + 1}</td><td class="xs"><span class="dt">${esc(x.at ? fdt(x.at) : '')}</span></td><td><b data-notr>${esc(x.name || '')}</b>${x.title ? `<div class="xs mute">${esc(x.title)}</div>` : ''}</td><td><span class="act">${esc(ACTN[x.a] || x.a)}</span></td><td class="sm" data-notr>${esc(x.note || '')}</td><td class="num">${x.amount ? rs(x.amount) : ''}</td></tr>`).join('')}</table></div></div>`;
+  };
+  // each rank's authority over the common-fund amount on a file (the Chairman has no limit)
+  const myAuth = () => superAdmin() ? 'chair' : S.me?.founder || isAdmin() ? 'trustee' : canVote() ? 'council' : S.me?.advisor ? 'advisor' : 'member';
+  const AUTH_NAME = { chair: L.CHAIR_TITLE.en, trustee: L.TRUSTEE_TITLE.en, council: L.VOTER_TITLE.en, advisor: L.ADVISOR_TITLE.en };
+  const baseOf = r => +(r.vote?.com ?? r.suggested?.common ?? 0) || 0;
+  api.authRange = r => L.authorityRange(cfg(), myAuth(), baseOf(r));
+  api.authCheck = (r, amount) => { const a = api.authRange(r); if (a.unlimited || !amount || !(r.suggested || r.vote)) return ''; return amount < a.min || amount > a.max ? `As ${AUTH_NAME[myAuth()] || 'an official'} you can set between ${rs(a.min)} and ${rs(a.max)} (${a.pct}% either side of the system's ${rs(baseOf(r))}). For more, write your remarks: the Chairman can decide any amount.` : ''; };
+  const authLine = r => { const k = myAuth(); if (k === 'member' || !(r.suggested || r.vote)) return ''; const a = api.authRange(r); return `<div class="auth xs">🔑 <b>Your authority</b>: ${a.unlimited ? '<span>as Chairman you can approve any amount.</span>' : `<span>as</span> ${esc(AUTH_NAME[k])} <span>you can raise or lower the common-fund amount by up to</span> ${a.pct}%: ${rs(a.min)} – ${rs(a.max)}.`}</div>`; };
+  // the system's suggestion with its reasons, in plain words
+  api.reasonBox = r => { const sg = r.suggested; if (!sg) return ''; const why = (S.reqDesk || {})[r.id]?.reasons?.why || sg.why || []; return `<details class="sugg" ${why.length ? 'open' : ''}><summary><b>🤖 System suggestion: ${rs(sg.common)} from the common fund</b></summary>${why.length ? `<ol class="sm" style="margin:6px 0 0;padding-inline-start:20px">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ol>` : '<p class="xs mute">The reasons appear after the Chairman\'s app has checked this file.</p>'}<p class="xs mute" style="margin:6px 0 0">This is advice. Officials give their opinion within their authority; the Chairman decides.</p></details>`; };
+  // each stage's deadline, from the nature of the case
+  const SK = { verify: 'verify', recommend: 'review', vote: 'vote', chair: 'chair' };
+  api.stageDue = r => {
+    const st = api.stageOf(r), k = SK[st]; if (!k || r.status !== 'pending') return null;
+    const t = L.caseTimeline(cfg(), r), start = k === 'verify' ? L.toMs(r.createdAt) : k === 'review' ? (L.toMs(r.verify?.at) || L.toMs(r.createdAt)) : k === 'vote' ? L.toMs(r.vote?.openedAt) : (r.vote?.decided?.at || L.toMs(r.putUp?.at) || L.toMs(r.verify?.at) || L.toMs(r.createdAt));
+    const due = (start || Date.now()) + (+t.days[k] || 0) * 864e5;
+    return { k, st, due, over: Date.now() > due, t };
+  };
+  const dueLine = r => { const d = api.stageDue(r); if (!d) return ''; return `<div class="xs ${d.over ? 'bad' : 'mute'}">${d.t.urgent ? '⚡' : '⏰'} ${esc(d.t.why)} · <span>this stage is due by</span> <span class="dt">${esc(fdt(d.due))}</span>${d.over ? ' · <b>time is up</b>' : ''}</div>`; };
+  api.dueLine = dueLine;
+  api.decideVote = (r, force) => decide(r, force);
+  api.fileCover = r => {
+    const sg = r.suggested, st = api.stageOf(r);
+    return `<div class="fcover"><div class="fc-top"><div><div class="xs mute">File no.</div><b class="num">${esc(api.fileNo(r))}</b></div><div>${api.stagePill(r)}${r.chairOwn || api.isChairCase(r) ? ' <span class="tag warn">Chairman\'s own case</span>' : ''}${r.chairDirect ? ' <span class="tag acc">Direct approval by the Chairman</span>' : ''}</div></div>
+      <div class="fc-sub"><span class="xs mute">Subject</span><div><b>${esc(OCC[r.occasion] || '')}</b> <span>support for</span> <b data-notr>${esc(r.personName || '')}</b></div></div>
+      <div class="fc-grid"><div><span>Received</span><b class="dt">${esc(fdt(r.createdAt))}</b></div><div><span>Asked</span><b class="num">${rs(r.amountNeeded)}</b></div>
+      ${sg ? `<div><span>Own withdrawal</span><b class="num">${rs(sg.own)}</b></div><div><span>Family contribution</span><b class="num">${rs(sg.family)}</b></div><div><span>🤖 Common fund can add</span><b class="num">${rs(sg.common)}</b></div>` : ''}
+      ${r.vote?.decided ? `<div><span>Voters decided</span><b class="num">${rs(r.vote.decided.com)}</b></div>` : ''}${r.approvedAmount ? `<div><span>Approved</span><b class="num ok">${rs(r.approvedAmount)}</b></div>` : ''}</div>
+      ${r.details ? `<div class="sm" style="margin-top:6px" data-notr>${esc(r.details)}</div>` : ''}${dueLine(r)}${api.reasonBox(r)}${authLine(r)}${st === 'returned' ? `<div class="banner sm">↩️ <span>Returned to the member with remarks.</span></div>` : ''}</div>`;
+  };
+  const NEXT = { up: 'The file goes to the voting window: Trustees and Council Members vote on the amount from the common fund, then the Chairman gives the final decision.', return: 'The member gets your remarks and can send a corrected request.', comment: 'Your remarks are added to the noting sheet for the voters and the Chairman.', vote: 'When everyone has voted, the decided amount goes to the Chairman for the final decision.', opinion: 'Your opinion is shown to the voters and the Chairman.' };
+  function actionPanel(r) {
+    if (ownCase(r)) return `<div class="yact"><p class="sm mute" style="margin:0">This is your own or your family's case: you do not vote or recommend on it.</p></div>`;
+    const st = api.stageOf(r), sg = r.suggested, mine = remarksOf(r.id).some(x => x.uid === uid());
+    const amt = (id, label, v) => ctx.field(id, label, ctx.inp(id, v ?? '', 'type="number" min="0" step="500"'));
+    const rem = (id, label) => ctx.field(id, label, `<textarea id="${id}" maxlength="1000" rows="3"></textarea>`);
+    let inner = '';
+    if (st === 'verify') inner = api.canVerify(r) ? `${api.docsHtml(r)}${r.verify?.status === 'docs' ? `<p class="xs">📨 <span>You asked for</span>: <span data-notr>${esc(r.verify.note || '')}</span></p>` : ''}<div class="fs">${amt('fVAmt', 'Amount checked against the documents (Rs)', r.amountNeeded)}${rem('fVRem', 'What you checked, or which documents are needed')}</div>
+      <div class="row"><button class="pri" data-act="verAct" data-id="${esc(r.id)}" data-a="ok">✅ Verified: documents and amount checked</button><button data-act="verAct" data-id="${esc(r.id)}" data-a="docs">📎 Ask the member for documents</button></div>
+      <p class="xs mute">After verification the file goes to the desk to be put up. The member sees only that it is under verification.</p>` : `${api.docsHtml(r)}<p class="sm mute" style="margin:0">This case is being verified by the ${esc({ advisor: L.ADVISOR_TITLE.en + 's', council: L.VOTER_TITLE.en + 's', trustee: L.TRUSTEE_TITLE.en + 's' }[api.verifyTier(r)])}.</p>`;
+    else if (st === 'recommend' && r.uid !== uid()) inner = `<div class="fs">${amt('fAmt', 'Recommended amount from the common fund (Rs)', sg ? sg.common : '')}${rem('fRem', 'Your recommendation or remarks (required)')}</div>
+      <div class="row"><button class="pri" data-act="fileAct" data-id="${esc(r.id)}" data-a="up">⬆️ Recommend and put up</button><button data-act="fileAct" data-id="${esc(r.id)}" data-a="return">↩️ Return with remarks</button><button data-act="fileAct" data-id="${esc(r.id)}" data-a="comment">📝 Only my opinion</button></div>
+      <p class="xs mute">⬆️ ${esc(NEXT.up)}<br>↩️ ${esc(NEXT.return)}</p>`;
+    else if (st === 'vote' && isVoterOn(r) && !voted(r)) inner = `<div class="vamt">🗳️ <span>Your vote is on the amount from the common fund.</span> 🤖 <span>System suggestion</span>: <b class="num">${rs(r.vote.com)}</b></div>
+      <div class="fs">${amt('va-' + r.id, 'Amount you agree to from the common fund (Rs)', r.vote.com)}${rem('vc-' + r.id, 'Your remarks')}</div>
+      <div class="row"><button class="pri" data-act="reqVote" data-id="${esc(r.id)}" data-c="yes">✅ Yes, with this amount</button><button class="danger" data-act="reqVote" data-id="${esc(r.id)}" data-c="no">❌ No</button></div><p class="xs mute">${esc(NEXT.vote)}</p>`;
+    else if (st === 'vote' && !canVote() && S.me?.advisor && !voted(r)) inner = `<div class="fs">${amt('va-' + r.id, 'Amount you suggest from the common fund (Rs)', r.vote.com)}${rem('vc-' + r.id, 'Your opinion')}</div>
+      <div class="row"><button class="pri" data-act="reqVote" data-id="${esc(r.id)}" data-c="opinion">💡 Share my opinion</button></div><p class="xs mute">${esc(NEXT.opinion)}</p>`;
+    else if (['vote', 'chair'].includes(st) && !mine) inner = `<div class="fs">${amt('fAmt', 'Your suggested amount (optional, Rs)', '')}${rem('fRem', 'Your remarks')}</div>
+      <div class="row"><button data-act="fileAct" data-id="${esc(r.id)}" data-a="comment">📝 Add my remarks</button></div><p class="xs mute">${esc(NEXT.comment)}</p>`;
+    else inner = `<p class="sm mute" style="margin:0">${st === 'approved' || st === 'declined' ? 'This file is closed.' : st === 'returned' ? 'The file is with the member.' : 'No action is needed from you now. You will be told when the Chairman decides.'}</p>`;
+    return `<div class="yact"><div class="ya-h">✍️ <span>Your action</span> <span class="xs mute">· ${esc((OFF[myOffice()] || OFF.member)[1])}</span></div>${inner}</div>`;
+  }
+  ACT.openFile = t => {
+    const id = t.dataset.id;
+    if (superAdmin()) return X().reviewRequest?.(id);
+    const r = D().requests.find(x => x.id === id); if (!r) return;
+    if (ownCase(r)) return ctx.openDialog(`<div class="dh"><h3>Your own case</h3><button type="button" data-act="close" aria-label="Close">✕</button></div><p class="sm mute">This is your own or your family's case, so you see it like any member: its stage and the final decision only. You do not vote or recommend on it.</p>${X().memberStatus?.(r) || ''}`);
+    if (isAdmin()) return X().reviewRequest?.(id);
+    const [ic, , desk] = OFF[myOffice()] || OFF.member;
+    ctx.openDialog(`<div class="dh office-h"><div class="row" style="gap:12px;align-items:center">${api.seal()}<div><div class="xs mute" style="letter-spacing:.08em;text-transform:uppercase">${esc(desk)}</div><h3 style="margin:0" data-notr>${esc(S.me?.name || '')}</h3></div></div><button type="button" data-act="close" aria-label="Close">✕</button></div>
+      ${api.fileCover(r)}${r.verify?.status === 'ok' ? `<div class="xs ok">✅ <span>Verified</span>${r.verify.amount ? ` · ${rs(r.verify.amount)}` : ''}</div>` : ''}${api.stageOf(r) !== 'verify' ? api.docsHtml(r) : ''}${api.notingSheet(r)}${r.vote ? api.voteBox(r) : ''}${actionPanel(r)}`);
+  };
+  // the Verification desk: for Verification Officers (and officials when it is their turn); only what verification needs
+  VIEWS.verify = () => {
+    const list = (D().requests || []).filter(r => r.status === 'pending' && !r.outside && api.stageOf(r) === 'verify');
+    const mine = list.filter(r => api.canVerify(r)), need = Math.max(1, Math.min(2, +cfg().verifyNeed || 1));
+    return `<div class="card office"><h3>🔎 Verification desk</h3><p class="sm mute" style="margin-top:0">Check each case's documents and amount before it is put up. ${need > 1 ? 'Two officers verify each case.' : 'One officer\'s verification is enough.'} Your own or your family's case never comes to you.</p>
+      ${mine.length ? `<div class="scroll"><table class="ftable"><tr><th>File no.</th><th>Subject</th><th>Asked</th><th>Documents</th><th></th></tr>${mine.map(r => `<tr><td class="num">${esc(api.fileNo(r))}</td><td><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> <span data-notr>${esc(r.personName || '')}</span>${r.verify?.status === 'docs' ? ' <span class="tag warn">Documents asked</span>' : r.verify?.status === 'partial' ? ' <span class="tag acc">1 of 2 verified</span>' : ''}</td><td class="num">${rs(r.amountNeeded)}</td><td class="num">${api.docsOf(r.id).length}</td><td><button class="sm pri" data-act="verOpen" data-id="${esc(r.id)}">Open</button></td></tr>`).join('')}</table></div>` : '<p class="mute sm">Nothing to verify. JazakAllah.</p>'}</div>`;
+  };
+  ACT.verOpen = t => {
+    const r = (D().requests || []).find(x => x.id === t.dataset.id); if (!r || !api.canVerify(r)) return;
+    const amt = (id, label, v) => ctx.field(id, label, ctx.inp(id, v ?? '', 'type="number" min="0" step="500"')), rem = (id, label) => ctx.field(id, label, `<textarea id="${id}" maxlength="500" rows="3"></textarea>`);
+    ctx.openDialog(`<div class="dh"><h3>🔎 ${esc(api.fileNo(r))}</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+      <div class="sm"><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> <b data-notr>${esc(r.personName || '')}</b> · <span>asked</span> <b class="num">${rs(r.amountNeeded)}</b></div>${r.details ? `<div class="sm" style="margin:6px 0" data-notr>${esc(r.details)}</div>` : ''}
+      ${api.docsHtml(r)}${r.verify?.status === 'docs' ? `<p class="xs">📨 <span>Asked for</span>: <span data-notr>${esc(r.verify.note || '')}</span></p>` : ''}
+      <div class="fs">${amt('fVAmt', 'Amount checked against the documents (Rs)', r.amountNeeded)}${rem('fVRem', 'What you checked, or which documents are needed')}</div>
+      <div class="row"><button class="pri" data-act="verAct" data-id="${esc(r.id)}" data-a="ok">✅ Verified</button><button data-act="verAct" data-id="${esc(r.id)}" data-a="docs">📎 Ask for documents</button></div>`);
+  };
+  api.verifiersFor = r => { const t = api.verifyTier(r), done = r.verify?.by || [], ok = u => u.status === 'approved' && u.uid !== (S.owner?.uid || uid()) && !caseOf(r, u.uid) && !done.includes(u.uid);
+    const of = { officer: u => !!u.verifier, advisor: u => !u.founder && (u.advisor || u.title === 'advisor'), council: u => !u.founder && (u.title === 'council' || (u.voting && !u.lapsed && !u.advisor)), trustee: u => !!u.founder }[t] || (() => false);
+    return (S.users || []).filter(u => ok(u) && (r.escalate?.verify ? (u.verifier || u.founder || u.advisor || (u.voting && !u.lapsed)) : of(u))).map(u => u.uid); };
+  api.verifierCount = () => (S.users || []).filter(u => u.status === 'approved' && u.verifier).length;
+  ACT.verAct = async t => {
+    const id = t.dataset.id, a = t.dataset.a, r = D().requests.find(x => x.id === id); if (!r || !api.canVerify(r)) return toast('This case is not yours to verify.');
+    const note = ($('#fVRem')?.value || '').trim().slice(0, 500), amount = Math.max(0, Math.round(+($('#fVAmt')?.value || 0)));
+    if (!note) return toast(a === 'docs' ? 'Write which documents are needed.' : 'Write what you checked.');
+    if (a === 'ok' && !api.docsOf(id).length && !window.confirm('No documents are uploaded. Verify anyway?')) return;
+    try {
+      const need = Math.max(1, Math.min(2, +cfg().verifyNeed || 1)), by = [...new Set([...(r.verify?.by || []), uid()])];
+      const done = a === 'ok' && by.length >= need;
+      await dbApi.update('requests', id, { verify: { status: a === 'ok' ? (done ? 'ok' : 'partial') : 'docs', note: a === 'docs' ? note : '', amount: a === 'ok' ? amount : (r.verify?.amount || 0), by: a === 'ok' ? by : (r.verify?.by || []), at: now() }, updatedAt: now() });
+      await dbApi.setSub('requests', id, 'remarks', ctx.newId('remarks'), { uid: uid(), name: S.me?.name || '', title: ctx.roleLabel(S.me), action: a === 'ok' ? 'verified' : 'docs', note, amount: a === 'ok' ? amount : 0, at: now() });
+      ctx.closeDialog(); toast(a !== 'ok' ? 'The member is asked for documents.' : done ? 'Verified. The file goes to the desk.' : 'Your verification is recorded. A second officer verifies too.');
+    } catch (e) { toast(friendly(e)); }
+  };
+  ACT.fileAct = async t => {
+    const id = t.dataset.id, a = t.dataset.a, r = D().requests.find(x => x.id === id); if (!r) return;
+    const note = ($('#fRem')?.value || '').trim().slice(0, 1000), amount = Math.max(0, Math.round(+($('#fAmt')?.value || 0)));
+    if (!note) return toast(a === 'return' ? 'Write your remarks for the member.' : 'Write your remarks.');
+    if (a !== 'comment' && api.stageOf(r) !== 'recommend') return toast('This file has already moved on.');
+    if (a !== 'return' && amount) { const bad = api.authCheck(r, amount); if (bad) return toast(bad); }
+    if (!window.confirm(a === 'up' ? `Put up the file ${api.fileNo(r)} with your recommendation${amount ? ' of ' + rs(amount) : ''}?` : a === 'return' ? `Return the file ${api.fileNo(r)} to the member with your remarks?` : 'Add your remarks to the noting sheet?')) return;
+    const title = ctx.roleLabel(S.me), who = { by: uid(), name: S.me?.name || '', title };
+    try {
+      // on the member's own record only what the member may see: a return note is for the member; names and recommendations stay on the noting sheet
+      if (a !== 'comment') await dbApi.update('requests', id, { putUp: { by: uid(), name: '', title: '', note: a === 'return' ? note.slice(0, 500) : '', amount, at: now(), action: a === 'return' ? 'return' : 'up' }, updatedAt: now() });
+      await dbApi.setSub('requests', id, 'remarks', ctx.newId('remarks'), { uid: uid(), name: who.name, title, action: a === 'up' ? 'recommend' : a, note, amount, at: now() });
+      ctx.closeDialog(); toast(a === 'up' ? 'Put up. The voting window opens when the Chairman\'s app is next open.' : a === 'return' ? 'Returned with your remarks.' : 'Your remarks are on the file.'); render();
+    } catch (e) { toast(friendly(e)); }
+  };
+
   return api;
 }

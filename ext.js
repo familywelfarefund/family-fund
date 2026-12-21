@@ -1,5 +1,5 @@
 // Features added on top of the core app: payments with verification, monthly dues, alerts,
-// polls, special pool funds, group chat and the numbers the admin app publishes for members.
+// polls, special pool funds, group chat and the numbers the Chairman app publishes for members.
 export function install(ctx) {
   const { L, S, VIEWS, AFTER, PATCH, ACT, FORM, dbApi, now, newId, $, $$, esc, rs, num, opt, field, inp, fdate, toast, friendly, busy, today, openDialog, closeDialog,
     cfg, uid, isAdmin, canVote, canSeeFund, roleLabel, userById, userName, personById, hhById, fundPersons, allEntries, fund, addEntry, personalOf, entryRow, render, schedule } = ctx;
@@ -132,12 +132,12 @@ export function install(ctx) {
     const pend = S.requests.filter(r => r.uid === uid() && r.status === 'pending').length, pp = S.payments.filter(p => p.status === 'pending').length;
     const alerts = computedAlerts();
     const pub = S.pubDef?.list || [];
-    return `<div class="head"><h2>Assalam-o-Alaikum, ${esc((S.me.name || '').split(' ')[0])}</h2><button class="pri" data-act="newRequest">Request help</button><button data-act="payNew">Pay</button></div>
+    return `<div class="head"><h2>Assalam-o-Alaikum, ${esc((S.me.name || '').split(' ')[0])}</h2><button class="pri" data-act="newRequest">Request family support</button><button data-act="payNew">Pay</button></div>
     ${alerts.map(a => `<div class="banner" style="${a.kind === 'overdue' ? 'background:var(--badbg)' : ''}"><b>${esc(a.title)}.</b> ${esc(a.body)}</div>`).join('')}
     <div class="card"><div class="mute sm">My funds</div>
      <div class="kpis"><div><span>In my personal fund${ps.length > 1 ? 's' : ''}</span><b class="num">${num(personal)}</b></div><div><span>Given to the common fund</span><b class="num">${num(common)}</b></div><div><span>Members in my care</span><b class="num">${mems.length}</b></div><div><span>Waiting for verification</span><b class="num">${pp}</b></div></div>
      <p class="sm mute" style="margin:10px 0 0">Out of every monthly payment ${Math.round(c.commonPct * 100)}% goes to the common fund that helps the whole family, and ${100 - Math.round(c.commonPct * 100)}% stays in the member's personal fund. You can use your personal fund for a serious medical emergency or marriage, or donate it to the common fund at any time.</p></div>
-    ${mems.length ? `<div class="card"><h3>Members I pay for</h3>${mems.map(p => { const x = dues.get(p.id), age = L.ageOn(p.dob); return `<div class="li"><div class="t"><b>${esc(p.fullName)}</b>${age !== '' && age < 18 ? tag('Under 18') : ''}${x.overdue.length ? tag(x.overdue.length + ' month(s) overdue', 'bad') : x.pendingNow.length ? tag('Due this month', 'acc') : tag('Up to date', 'ok')}<div class="mute sm">${rs(L.rateFor(c, p, L.ymOf(d)))} a month · personal fund ${rs(x.personal)}${age !== '' && age < 18 ? ' (kept with the guardian until 18, then moves to their own account)' : ''}</div></div><div class="a"><button data-act="payNew" data-kind="monthly" data-p="${esc(p.id)}">Pay</button>${x.personal > 0 ? `<button data-act="donatePersonal" data-p="${esc(p.id)}">Give to fund</button>` : ''}</div></div>`; }).join('')}</div>` : ''}
+    ${mems.length ? `<div class="card"><h3>Members I pay for</h3>${mems.map(p => { const x = dues.get(p.id), age = L.ageOn(p.dob); return `<div class="li"><div class="t"><b>${esc(p.fullName)}</b>${age !== '' && age < 18 ? tag('Under 18') : ''}${x.overdue.length ? tag(x.overdue.length + ' month(s) overdue', 'bad') : x.pendingNow.length ? tag('Due this month', 'acc') : tag('Up to date', 'ok')}<div class="mute sm">${rs(L.rateFor(c, p, L.ymOf(d)))} a month · personal fund ${rs(x.personal)}${age !== '' && age < 18 ? ' (kept with the guardian until 18, then moves to their own account)' : ''}</div></div><div class="a"><button data-act="payNew" data-kind="monthly" data-p="${esc(p.id)}">Pay</button>${x.personal > 0 ? `<button data-act="donatePersonal" data-p="${esc(p.id)}">Donate into Common Fund</button>` : ''}</div></div>`; }).join('')}</div>` : ''}
     ${non.length ? `<div class="card"><h3>Join the fund</h3><p class="sm mute" style="margin-top:0">Only registered members receive full help. Others in the family record can receive limited help.</p>${non.map(p => `<div class="li"><div class="t"><b>${esc(p.fullName)}</b><div class="mute sm">Registration ${rs(L.regFeeFor(c, p))} + ${rs(L.rateFor(c, p, L.ymOf(d)))} a month</div></div><div class="a"><button data-act="payNew" data-kind="join" data-p="${esc(p.id)}">Join</button></div></div>`).join('')}</div>` : ''}
     <div class="grid">
      ${fundsCards()}
@@ -151,14 +151,14 @@ export function install(ctx) {
   ACT.donatePersonal = t => {
     const p = personById(t.dataset.p), bal = personalOf(p);
     openDialog(`<form data-form="persDonate" data-p="${esc(p.id)}" class="dlg" style="padding:0"><div class="dh"><h3>Give from personal fund</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
-      <p class="sm">Personal fund of <b>${esc(p.fullName)}</b>: ${rs(bal)}. The amount you give becomes part of the common fund and cannot be taken back. You asked for this yourself; the admin records it.</p>
+      <p class="sm">Personal fund of <b>${esc(p.fullName)}</b>: ${rs(bal)}. The amount you give becomes part of the common fund and cannot be taken back. You asked for this yourself; the Chairman records it.</p>
       ${field('pdA', 'Amount (Rs)', inp('pdA', '', 'type="number" min="1" inputmode="numeric"'))}<p class="err" id="pdE"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send to admin</button></div></form>`);
   };
   FORM.persDonate = async f => {
     const p = personById(f.dataset.p), a = Math.round(+$('#pdA').value || 0);
     if (!(a > 0)) return $('#pdE').textContent = 'Enter an amount.'; if (a > personalOf(p)) return $('#pdE').textContent = `The personal fund has only ${rs(personalOf(p))}.`;
     await dbApi.set('requests', newId('requests'), { uid: uid(), householdId: p.householdId, personId: p.id, personName: p.fullName, occasion: 'other', amountNeeded: 0, personalAmount: 0, giveAmount: a, details: `Please move ${rs(a)} from the personal fund of ${p.fullName} to the common fund.`, status: 'pending', createdAt: now(), updatedAt: now() });
-    closeDialog(); toast('Sent to the admin. It is applied when the admin records it.');
+    closeDialog(); toast('Sent to the Chairman. It is applied when the Chairman records it.');
   };
 
   /* ---------- Pay page and payment form ---------- */
@@ -166,14 +166,14 @@ export function install(ctx) {
     const c = cfg(), A = c.accounts, P = S.payments.slice().sort((a, b) => ts(b.createdAt) - ts(a.createdAt));
     const E = allEntries().filter(e => e.uid === uid() || e.benefUid === uid()).slice().reverse();
     const acct = (name, rows) => rows.some(r => r[1]) ? `<div class="li"><div class="t"><b>${name}</b>${rows.filter(r => r[1]).map(r => `<div class="sm"><span class="mute">${r[0]}</span> ${esc(r[1])}</div>`).join('')}</div></div>` : '';
-    const st = { pending: tag('Waiting for the admin', 'acc'), verified: tag('Verified', 'ok'), rejected: tag('Rejected', 'bad'), cancelled: tag('Cancelled') };
+    const st = { pending: tag('Waiting for the Chairman', 'acc'), verified: tag('Verified', 'ok'), rejected: tag('Rejected', 'bad'), cancelled: tag('Cancelled') };
     const fundsOpen = S.funds.filter(f => f.status === 'collecting');
     return `<div class="head"><h2>Pay</h2><button class="pri" data-act="payNew">Make a payment</button></div>
-    <div class="card"><h3>Give any amount to the common fund</h3><p class="sm" style="margin-top:6px">Anyone can donate to the common fund separately, whenever they like, as much as they like, like the founders' first contributions. The whole amount helps the family: ${Math.round((1 - c.reservePct) * 100)}% goes to the Help Pool and ${Math.round(c.reservePct * 100)}% to the Reserve that is never spent.</p><button class="pri" data-act="payNew" data-kind="donation">Donate to the common fund</button></div>
-    <div class="grid"><div class="card"><h3>Other things you can pay</h3><div class="row" style="margin-top:8px"><button data-act="payNew" data-kind="monthly">Monthly contribution</button><button data-act="payNew" data-kind="join">Membership</button>${fundsOpen.length ? '<button data-act="payNew" data-kind="pool">Special fund</button>' : ''}${!S.me.founder ? '<button data-act="payNew" data-kind="founder">Founder fee</button>' : ''}${!S.me.founder && !S.me.voting ? '<button data-act="payNew" data-kind="voting">Become an Ameen</button>' : ''}</div></div>
-    <div class="card"><h3>Send the money to</h3>${acct('JazzCash', [['Number', A.jazzcash.no], ['Title', A.jazzcash.title]]) + acct('Easypaisa', [['Number', A.easypaisa.no], ['Title', A.easypaisa.title]]) + acct('Bank', [['Bank', A.bank.name], ['Title', A.bank.title], ['Account / IBAN', A.bank.account]]) || '<p class="mute sm">The admin has not added the account details yet. Ask the admin.</p>'}<p class="mute xs" style="margin-bottom:0">After you send the money, press "Make a payment", write the transaction ID and attach the screenshot. Your payment is counted after the admin verifies it.</p></div></div>
+    <div class="card"><h3>Give any amount to the common fund</h3><p class="sm" style="margin-top:6px">Anyone can donate to the common fund separately, whenever they like, as much as they like, like the Trustees' first contributions. The whole amount helps the family: ${Math.round((1 - c.reservePct) * 100)}% goes to the Help Pool and ${Math.round(c.reservePct * 100)}% to the Reserve that is never spent.</p><button class="pri" data-act="payNew" data-kind="donation">Donate to the common fund</button></div>
+    <div class="grid"><div class="card"><h3>Other things you can pay</h3><div class="row" style="margin-top:8px"><button data-act="payNew" data-kind="monthly">Monthly contribution</button><button data-act="payNew" data-kind="join">Membership</button>${fundsOpen.length ? '<button data-act="payNew" data-kind="pool">Special fund</button>' : ''}${!S.me.founder && ctx.X().trusteeOffer?.()?.started && !ctx.X().trusteeOffer?.()?.over ? '<button data-act="payNew" data-kind="founder">👑 Trustee offer</button>' : ''}${!S.me.founder ? '<button data-act="payNew" data-kind="voting">⚖️ Yearly gift: Council Member or Advisor</button>' : ''}</div></div>
+    <div class="card"><h3>Send the money to</h3>${acct('JazzCash', [['Number', A.jazzcash.no], ['Title', A.jazzcash.title]]) + acct('Easypaisa', [['Number', A.easypaisa.no], ['Title', A.easypaisa.title]]) + acct('Bank', [['Bank', A.bank.name], ['Title', A.bank.title], ['Account / IBAN', A.bank.account]]) || '<p class="mute sm">The Chairman has not added the account details yet. Ask the Chairman.</p>'}<p class="mute xs" style="margin-bottom:0">After you send the money, press "Make a payment", write the transaction ID and attach the screenshot. Your payment is counted after the Chairman verifies it.</p></div></div>
     <div class="card"><h3>My payments</h3>${P.map(p => `<div class="li tap" data-act="openPayment" data-id="${esc(p.id)}" tabindex="0" role="button"><div class="t"><b>${esc(L.PAY_KINDS[p.kind] || p.kind)}</b>${st[p.status] || ''}<div class="mute sm">${esc(fdate(p.paidOn))} · ${esc(METHOD[p.method] || '')}${p.personName ? ' · ' + esc(p.personName) : ''}${p.kind === 'household' ? ' · ' + (p.lines || []).length + ' <span>people</span>' : ''}${p.fundTitle ? ' · ' + esc(p.fundTitle) : ''}</div><div class="mute xs"><span>Sent</span>: <span class="dt">${esc(fmtTime(p.createdAt))}</span>${p.verifiedAt ? ` · <span>${p.status === 'rejected' ? 'Rejected' : 'Verified'}</span>: <span class="dt">${esc(fmtTime(p.verifiedAt))}</span>` : ''}</div>${p.adminNote ? `<div class="sm">Admin: ${esc(p.adminNote)}</div>` : ''}</div><div class="a num">${num(p.amount)}</div></div>`).join('') || '<p class="mute sm">No payments yet.</p>'}</div>
-    <div class="card"><h3>My receipts</h3>${E.map(entryRow).join('') || '<p class="mute sm">Receipts appear here after the admin verifies a payment.</p>'}</div>`;
+    <div class="card"><h3>My receipts</h3>${E.map(entryRow).join('') || '<p class="mute sm">Receipts appear here after the Chairman verifies a payment.</p>'}</div>`;
   };
 
   let rcptImg = '';
@@ -182,6 +182,7 @@ export function install(ctx) {
     const kinds = [];
     if (ps.some(p => !p.isMember && !p.deathDate)) kinds.push('join'); if (ps.filter(p => p.isMember && !p.deathDate).length > 1) kinds.push('household'); if (ps.some(p => p.isMember)) kinds.push('monthly'); kinds.push('donation');
     if (funds.length) kinds.push('pool'); if (!S.me.founder) kinds.push('founder'); if (!S.me.founder && !S.me.voting) kinds.push('voting');
+    const myLoans = (S.programs || []).filter(g => g.kind === 'loan' && g.status === 'active' && g.uid === uid()); if (myLoans.length) kinds.push('loan');
     const kind = kinds.includes(pre.kind) ? pre.kind : kinds[0]; rcptImg = '';
     const hasMonthly = ps.some(p => p.isMember);
     openDialog(`<form data-form="payment" class="dlg" style="padding:0"><div class="dh"><h3>Make a payment</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
@@ -189,14 +190,15 @@ export function install(ctx) {
      <div id="pyPW">${field('pyP', 'For whom', '<select id="pyP"></select>')}</div>
      <div id="pyNW">${field('pyN', 'How many months', inp('pyN', 1, 'type="number" min="1" max="36" inputmode="numeric"'))}</div>
      <div id="pyFW">${field('pyF', 'Which special fund', `<select id="pyF">${funds.map(f => opt(f.id, f.title, pre.fundId)).join('')}</select>`)}</div>
+     <div id="pyLW">${field('pyL', 'Which loan', `<select id="pyL">${myLoans.map(g => opt(g.id, `${g.personName}: ${rs(g.amount)}, ${rs(g.monthly)} a month`, pre.loanId)).join('')}</select>`)}</div>
      <div id="pyHW" class="info"><b>Who is included</b>${ps.filter(p => p.isMember && !p.deathDate).map(p => `<label class="chk" style="margin-top:6px"><input type="checkbox" data-hhp="${esc(p.id)}" checked> ${esc(p.fullName)}${p.relation ? ' — ' + esc(p.relation) : ''}</label>`).join('')}</div>
      <div class="info" id="pyCalc"></div>
      ${field('pyAmt', 'Amount you sent (Rs)', inp('pyAmt', '', 'type="number" min="1" inputmode="numeric"'))}
      <div class="fs">${field('pyM', 'You paid by', `<select id="pyM">${Object.entries(METHOD).map(([k, v]) => opt(k, v)).join('')}</select>`)}${field('pyD', 'Date you paid', inp('pyD', today(), 'type="date"'))}</div>
-     <div class="fs">${field('pyT', 'Transaction ID', inp('pyT', '', 'autocomplete="off"'))}${field('pyFrom', 'Sent from (your number / account, optional)', inp('pyFrom', ''))}</div>
+     <div class="fs">${field('pyT', 'JazzCash / Easypaisa / bank reference (TID)', inp('pyT', '', 'autocomplete="off"'))}${field('pyFrom', 'Sent from (your number / account, optional)', inp('pyFrom', ''))}</div>
      ${field('pyR', 'Receipt screenshot or photo (recommended)', '<input id="pyR" type="file" accept="image/*">')}<img id="pyPrev" alt="Receipt preview" class="hidden" style="max-width:100%;max-height:220px;border-radius:10px">
      ${field('pyNote', 'Note (optional)', inp('pyNote', ''))}
-     <p class="sm mute" style="margin:0">Your payment is counted only after the admin checks it against the account. Wrong or duplicate payments can be rejected.</p>
+     <p class="sm mute" style="margin:0">Your payment is counted only after the Chairman checks it against the account. Wrong or duplicate payments can be rejected.</p>
      <p class="err" id="pyE"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send for verification</button></div></form>`,
     () => {
       const fillP = () => {
@@ -206,12 +208,12 @@ export function install(ctx) {
       };
       const calc = () => {
         const k = $('#pyKind').value;
-        $('#pyPW').classList.toggle('hidden', !(k === 'join' || k === 'monthly')); $('#pyNW').classList.toggle('hidden', !(k === 'join' || k === 'monthly' || k === 'household')); $('#pyFW').classList.toggle('hidden', k !== 'pool'); $('#pyHW').classList.toggle('hidden', k !== 'household');
+        $('#pyPW').classList.toggle('hidden', !(k === 'join' || k === 'monthly')); $('#pyNW').classList.toggle('hidden', !(k === 'join' || k === 'monthly' || k === 'household')); $('#pyFW').classList.toggle('hidden', k !== 'pool'); $('#pyHW').classList.toggle('hidden', k !== 'household'); $('#pyLW').classList.toggle('hidden', k !== 'loan');
         const plan = payPlan(); $('#pyCalc').innerHTML = plan.html; $('#pyCalc').classList.toggle('hidden', !plan.html);
         if (!$('#pyAmt').dataset.mine && plan.min) $('#pyAmt').value = plan.min;
       };
       $('#pyKind').addEventListener('change', () => { $('#pyAmt').dataset.mine = ''; $('#pyAmt').value = ''; $('#pyP').innerHTML = ''; fillP(); calc(); });
-      ['#pyP', '#pyN', '#pyF'].forEach(s => $(s).addEventListener('change', () => { $('#pyAmt').dataset.mine = ''; calc(); })); $('#pyN').addEventListener('input', () => { $('#pyAmt').dataset.mine = ''; calc(); });
+      ['#pyP', '#pyN', '#pyF', '#pyL'].forEach(s => $(s).addEventListener('change', () => { $('#pyAmt').dataset.mine = ''; calc(); })); $('#pyN').addEventListener('input', () => { $('#pyAmt').dataset.mine = ''; calc(); });
       $$('[data-hhp]').forEach(x => x.addEventListener('change', () => { $('#pyAmt').dataset.mine = ''; calc(); }));
       $('#pyAmt').addEventListener('input', () => { $('#pyAmt').dataset.mine = '1'; });
       $('#pyR').addEventListener('change', async e => {
@@ -224,14 +226,20 @@ export function install(ctx) {
   // what the form currently asks the member to pay
   function payPlan() {
     const c = cfg(), k = $('#pyKind').value, plan = { kind: k, min: 0, html: '', months: [], reg: 0, personId: '', fundId: '', lines: [] };
+    if (k === 'loan') {
+      const g = (S.programs || []).find(x => x.id === $('#pyL')?.value); if (!g) return plan;
+      const ls = L.loanState(g, allEntries()); plan.loanId = g.id; plan.min = Math.min(ls.left, Math.max(+g.monthly || 0, ls.behind));
+      plan.html = `<span>Left to repay</span> <b>${rs(ls.left)}</b>${ls.behind ? ` · <b class="bad"><span>instalments due</span> ${rs(ls.behind)}</b>` : ''}<br><span class="mute xs">Interest-free: you pay back exactly what you received. Counted after the Chairman verifies it.</span>`;
+      return plan;
+    }
     if (k === 'household') {
-      // one payment for the main member and everyone in their care; after the admin verifies it, every person gets their own entry and receipt
+      // one payment for the main member and everyone in their care; after the Chairman verifies it, every person gets their own entry and receipt
       const n = Math.max(1, Math.min(36, Math.round(+$('#pyN').value || 1)));
       const sel = $$('[data-hhp]').filter(x => x.checked).map(x => personById(x.dataset.hhp)).filter(Boolean);
       if (!sel.length) { plan.html = 'Tick at least one person.'; plan.err = 'Tick at least one person.'; return plan; }
       plan.lines = sel.map(p => { const ms = L.nextMonthsToPay(c, p, allEntries(), n); return { personId: p.id, personName: p.fullName, months: ms.map(x => x.m), amount: ms.reduce((a, x) => a + x.rate, 0) }; });
       plan.min = plan.lines.reduce((a, l) => a + l.amount, 0);
-      plan.html = `${plan.lines.map(l => `<div class="li" style="padding:6px 0"><div class="t">${esc(l.personName)}<div class="mute xs">${esc(l.months.length > 3 ? L.fmtMonth(l.months[0]) + ' – ' + L.fmtMonth(l.months.at(-1)) : l.months.map(L.fmtMonth).join(', '))}</div></div><div class="a num">${num(l.amount)}</div></div>`).join('')}<div class="li" style="padding:6px 0"><div class="t"><b>Total for the household</b></div><div class="a num"><b>${rs(plan.min)}</b></div></div><span class="mute xs">Pay this total once. When the admin verifies it, each person's share goes to their own account (${Math.round(c.commonPct * 100)}% common fund, the rest their personal fund), with a receipt for each person.</span>`;
+      plan.html = `${plan.lines.map(l => `<div class="li" style="padding:6px 0"><div class="t">${esc(l.personName)}<div class="mute xs">${esc(l.months.length > 3 ? L.fmtMonth(l.months[0]) + ' – ' + L.fmtMonth(l.months.at(-1)) : l.months.map(L.fmtMonth).join(', '))}</div></div><div class="a num">${num(l.amount)}</div></div>`).join('')}<div class="li" style="padding:6px 0"><div class="t"><b>Total for the household</b></div><div class="a num"><b>${rs(plan.min)}</b></div></div><span class="mute xs">Pay this total once. When the Chairman verifies it, each person's share goes to their own account (${Math.round(c.commonPct * 100)}% common fund, the rest their personal fund), with a receipt for each person.</span>`;
     } else if (k === 'join' || k === 'monthly') {
       const p = personById($('#pyP').value); if (!p) { plan.html = k === 'join' ? 'Everybody in your record is already a member.' : 'Choose the member.'; plan.err = 'Choose the member.'; return plan; }
       const n = Math.max(1, Math.min(36, Math.round(+$('#pyN').value || 1))); plan.personId = p.id;
@@ -241,8 +249,8 @@ export function install(ctx) {
       plan.html = `${plan.reg ? `Registration fee <b>${rs(plan.reg)}</b> + ` : ''}${plan.months.length} month(s) <b>${rs(mt)}</b> (${esc(plan.months.length > 3 ? L.fmtMonth(plan.months[0]) + ' – ' + L.fmtMonth(plan.months.at(-1)) : plan.months.map(L.fmtMonth).join(', '))})<br>Total at least <b>${rs(plan.min)}</b>. If you send more, the extra is split the same way: ${Math.round(c.commonPct * 100)}% common fund, the rest your personal fund.`;
     } else if (k === 'donation') plan.html = 'Any amount, no limit. The whole amount goes to the common fund and cannot be taken back.';
     else if (k === 'pool') { const f = S.funds.find(x => x.id === $('#pyF').value); plan.fundId = f?.id || ''; plan.html = f ? `<b>${esc(f.title)}</b>${f.purpose ? ': ' + esc(f.purpose) : ''}<br>This money is kept apart from the common fund and used only for this purpose.` : 'Choose the fund.'; }
-    else if (k === 'founder') { plan.min = c.founderFee; plan.html = `Founder fee <b>${rs(c.founderFee)}</b> once. A founder has a voting right and sees the fund's numbers. The whole amount goes to the common fund.`; }
-    else if (k === 'voting') { plan.min = c.votingFee; plan.html = `Ameen fee <b>${rs(c.votingFee)}</b> once. You become an Ameen: you see the whole fund and vote on big decisions. The whole amount goes to the common fund. To keep it, give ${rs(c.councilYearly)} to the common fund every year.`; }
+    else if (k === 'founder') { const o = ctx.X().trusteeOffer?.() || {}; plan.min = 1000; plan.html = `Trustee offer: give <b>${rs(c.founderFee)}</b> in total to the common fund by ${esc(ctx.fdate(o.last || ''))} and you become a Trustee for life. You have given ${rs(o.gave || 0)} so far. The whole amount goes to the common fund.`; }
+    else if (k === 'voting') { plan.min = 1000; plan.html = `Yearly gift to the common fund. <b>${rs(c.advisorYearly)}</b> in a year: Advisor (you see the whole fund and give your opinion on support). <b>${rs(c.votingFee)}</b> in a year: Council Member (you also vote). The title comes by itself and lasts through the next year.`; }
     return plan;
   }
   ACT.payNew = t => payForm({ kind: t.dataset?.kind, p: t.dataset?.p, fundId: t.dataset?.fund });
@@ -253,10 +261,10 @@ export function install(ctx) {
     if (!(amount > 0)) return err.textContent = 'Enter the amount you sent.';
     if (plan.min && amount < plan.min) return err.textContent = `The amount must be at least ${rs(plan.min)}.`;
     if (plan.kind === 'pool' && !plan.fundId) return err.textContent = 'Choose the special fund.';
-    if (method !== 'cash' && !txn && !rcptImg) return err.textContent = 'Write the transaction ID or attach the receipt picture, so the admin can verify the payment.';
+    if (method !== 'cash' && !txn && !rcptImg) return err.textContent = 'Write the transaction ID or attach the receipt picture, so the Chairman can verify the payment.';
     const p = personById(plan.personId), fnd = S.funds.find(x => x.id === plan.fundId);
-    await dbApi.set('payments', newId('payments'), { uid: uid(), name: S.me.name, kind: plan.kind, personId: p?.id || '', personName: p?.fullName || '', months: plan.months, regFee: plan.reg, lines: plan.lines, amount, fundId: plan.fundId, fundTitle: fnd?.title || '', method, txnId: txn, paidOn: $('#pyD').value || today(), fromAccount: $('#pyFrom').value.trim(), note: $('#pyNote').value.trim(), receiptImg: rcptImg, status: 'pending', createdAt: now(), updatedAt: now() });
-    closeDialog(); toast('Sent. You will get a receipt once the admin verifies it.');
+    await dbApi.set('payments', newId('payments'), { uid: uid(), name: S.me.name, kind: plan.kind, personId: p?.id || '', personName: p?.fullName || '', months: plan.months, regFee: plan.reg, lines: plan.lines, amount, fundId: plan.fundId, fundTitle: fnd?.title || '', ...(plan.loanId ? { loanId: plan.loanId } : {}), method, txnId: txn, paidOn: $('#pyD').value || today(), fromAccount: $('#pyFrom').value.trim(), note: $('#pyNote').value.trim(), receiptImg: rcptImg, status: 'pending', createdAt: now(), updatedAt: now() });
+    closeDialog(); toast('Sent. You will get a receipt once the Chairman verifies it.');
   };
   ACT.openPayment = t => openPayment(t.dataset.id);
 
@@ -275,10 +283,10 @@ export function install(ctx) {
     const person = personById(p.personId);
     openDialog(`<div class="dh"><h3>${esc(L.PAY_KINDS[p.kind] || 'Payment')}</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
      <div class="kv sm" style="color:inherit"><span>From</span><span>${esc(p.name || userName(p.uid))}</span>${p.personName ? `<span>For</span><span>${esc(p.personName)}</span>` : ''}${p.fundTitle ? `<span>Special fund</span><span>${esc(p.fundTitle)}</span>` : ''}${(p.months || []).length ? `<span>Months</span><span>${esc(p.months.map(L.fmtMonth).join(', '))}</span>` : ''}${p.regFee ? `<span>Registration fee</span><span>${rs(p.regFee)}</span>` : ''}<span>Amount</span><span><b>${rs(p.amount)}</b></span><span>Paid by</span><span>${esc(METHOD[p.method] || '')}</span><span>Transaction ID</span><span>${esc(p.txnId || '—')}</span><span>Paid on</span><span>${esc(fdate(p.paidOn))}</span>${p.fromAccount ? `<span>Sent from</span><span>${esc(p.fromAccount)}</span>` : ''}<span>Status</span><span>${esc(p.status)}</span><span>Sent</span><span class="dt">${esc(fmtTime(p.createdAt))}</span>${p.verifiedAt ? `<span>${p.status === 'rejected' ? 'Rejected' : 'Verified'}</span><span class="dt">${esc(fmtTime(p.verifiedAt))}</span>` : ''}</div>
-     ${(p.qNames || []).length ? `<div class="info"><b>Qurbani shares</b> (${p.qNames.length}): ${esc(p.qNames.join(', '))}${p.useSavings ? `<br><span>From Qurbani savings</span> ${rs(p.useSavings)}` : ''}</div>` : p.kind === 'qurbani' ? '<div class="info">Saving for Qurbani</div>' : ''}
+     ${p.qDiff ? `<div class="info"><b>Qurbani difference</b> (Eid ul Adha ${esc(String(p.qYear || ''))})${p.useSavings ? `<br><span>From Qurbani savings</span> ${rs(p.useSavings)}` : ''}</div>` : ''}${(p.qNames || []).length ? `<div class="info"><b>Qurbani shares</b> (${p.qNames.length}): ${esc(p.qNames.join(', '))}${p.useSavings ? `<br><span>From Qurbani savings</span> ${rs(p.useSavings)}` : ''}</div>` : p.kind === 'qurbani' ? '<div class="info">Saving for Qurbani</div>' : ''}
      ${p.kind === 'household' ? `<div class="info"><b>Split between</b>${(p.lines || []).map(l => `<div class="li" style="padding:6px 0"><div class="t">${esc(l.personName)}<div class="mute xs">${esc((l.months || []).map(L.fmtMonth).join(', '))}</div></div><div class="a num">${num(l.amount)}</div></div>`).join('')}</div>` : ''}
      ${p.note ? `<div class="info">${esc(p.note)}</div>` : ''}${p.adminNote ? `<div class="info">Admin: ${esc(p.adminNote)}</div>` : ''}
-     ${p.receiptImg ? `<img src="${p.receiptImg}" alt="Receipt picture" style="max-width:100%;border-radius:10px;border:1px solid var(--line)">` : '<p class="mute sm">No picture attached.</p>'}
+     ${p.receiptImg ? `<img src="${esc(p.receiptImg)}" alt="Receipt picture" style="max-width:100%;border-radius:10px;border:1px solid var(--line)">` : '<p class="mute sm">No picture attached.</p>'}
      ${admin && p.status === 'pending' ? `<div class="fs">${field('vpAmt', 'Amount you received (Rs)', inp('vpAmt', p.amount, 'type="number"'))}${field('vpNote', 'Note (required if you reject)', inp('vpNote', ''))}</div>
        <p class="err" id="vpE"></p><div class="row"><button class="pri" data-act="verifyPay" data-id="${esc(p.id)}">Verify & record</button><button class="danger" data-act="rejectPay" data-id="${esc(p.id)}">Reject</button></div>` : ''}
      ${!admin && p.status === 'pending' ? `<div class="row"><button class="danger" data-act="cancelPay" data-id="${esc(p.id)}">Cancel this payment</button></div>` : ''}
@@ -296,7 +304,7 @@ export function install(ctx) {
     if (!(got > 0) && !(p.kind === 'qurbani' && p.useSavings)) return err.textContent = 'Enter the amount you received.';
     await busy(t, async () => {
       try {
-        const ids = [], base = { date: p.paidOn || today(), uid: p.uid, paymentId: p.id, note: [METHOD[p.method], p.txnId].filter(Boolean).join(' · ') };
+        const ids = [], base = { date: p.paidOn || today(), uid: p.uid, paymentId: p.id, account: p.method || '', note: [METHOD[p.method], p.txnId].filter(Boolean).join(' · ') };
         const person = personById(p.personId), after = [];
         if (p.kind === 'join' || p.kind === 'monthly') {
           if (!person) return err.textContent = 'This person is no longer in the family record.';
@@ -305,7 +313,7 @@ export function install(ctx) {
           if (got < need) return err.textContent = `${rs(got)} is less than the ${rs(need)} needed for these months. Reject it, or ask the member to send the rest.`;
           const resumed = S.entries.some(e => e.paymentId === p.id);
           if (p.kind === 'join' && person.isMember && !resumed) return err.textContent = 'This person is already a fund member. Reject this payment or pay for monthly dues instead.';
-          const dup = p.months.filter(m => S.entries.some(e => !e.cancelled && e.personId === person.id && (e.type === 'monthly' || e.type === 'waiver') && (e.forMonths || []).includes(m) && e.paymentId !== p.id));
+          const dup = p.months.filter(m => S.entries.some(e => !e.cancelled && e.personId === person.id && (e.type === 'monthly' || e.type === 'waiver' || e.type === 'opening') && (e.forMonths || []).includes(m) && e.paymentId !== p.id));
           if (dup.length) return err.textContent = `Already paid or waived: ${dup.map(L.fmtMonth).join(', ')}.`;
           if (reg > 0) ids.push(await addEntry({ id: p.id + '-r', type: 'registration', amount: reg, personId: person.id, ...base }));
           ids.push(await addEntry({ id: p.id + '-m', type: 'monthly', amount: got - reg, personId: person.id, forMonths: p.months, ...base }));
@@ -315,7 +323,7 @@ export function install(ctx) {
           if (!lines.length || lines.some(l => !l.person)) return err.textContent = 'Someone in this payment is no longer in the family record.';
           const need = lines.reduce((a, l) => a + l.months.reduce((b, m) => b + L.rateFor(c, l.person, m), 0), 0);
           if (got < need) return err.textContent = `${rs(got)} is less than the ${rs(need)} needed for these months. Reject it, or ask the member to send the rest.`;
-          for (const l of lines) { const dup = l.months.filter(m => S.entries.some(e => !e.cancelled && e.personId === l.personId && (e.type === 'monthly' || e.type === 'waiver') && (e.forMonths || []).includes(m) && e.paymentId !== p.id)); if (dup.length) return err.textContent = `${l.personName}: already paid or waived ${dup.map(L.fmtMonth).join(', ')}.`; }
+          for (const l of lines) { const dup = l.months.filter(m => S.entries.some(e => !e.cancelled && e.personId === l.personId && (e.type === 'monthly' || e.type === 'waiver' || e.type === 'opening') && (e.forMonths || []).includes(m) && e.paymentId !== p.id)); if (dup.length) return err.textContent = `${l.personName}: already paid or waived ${dup.map(L.fmtMonth).join(', ')}.`; }
           // anything sent above the total goes to the payer's own share (or the first person)
           const extra = got - need, mainIdx = Math.max(0, lines.findIndex(l => l.person.userUid === p.uid));
           for (let i = 0; i < lines.length; i++) {
@@ -326,12 +334,18 @@ export function install(ctx) {
           try { ids.push(...await ctx.X().verifyQurbani(p, got, base)); } catch (x) { if (x?.msg) return err.textContent = x.msg; throw x; }
         } else if (p.kind === 'donation') ids.push(await addEntry({ id: p.id + '-d', type: 'donation', amount: got, ...base }));
         else if (p.kind === 'pool') ids.push(await addEntry({ id: p.id + '-f', type: 'poolDonation', amount: got, fundId: p.fundId, ...base }));
+        else if (p.kind === 'loan') {
+          const g = (S.programs || []).find(x => x.id === p.loanId); if (!g) return err.textContent = 'This loan is not found.';
+          const ls = L.loanState(g, S.entries); if (got > ls.left) return err.textContent = `${rs(got)} is more than the ${rs(ls.left)} left on this loan.`;
+          ids.push(await addEntry({ id: p.id + '-q', type: 'loanRepay', amount: got, personId: g.personId, programId: g.id, loanId: g.id, ...base }));
+          if (got >= ls.left) after.push({ op: 'update', coll: 'programs', id: g.id, data: { status: 'closed', closedAt: now() } });
+        }
         else if (p.kind === 'founder') {
-          if (got < c.founderFee) return err.textContent = `The founder fee is ${rs(c.founderFee)}.`;
-          ids.push(await addEntry({ id: p.id + '-x', type: 'founderFee', amount: got, ...base })); after.push({ op: 'update', coll: 'users', id: p.uid, data: { founder: true, voting: true, updatedAt: now() } });
+          // counts toward the Trustee offer; the title is given by itself once the total is reached in the offer window
+          ids.push(await addEntry({ id: p.id + '-x', type: 'founderFee', amount: got, ...base }));
         } else if (p.kind === 'voting') {
-          if (got < c.votingFee) return err.textContent = `The Ameen fee is ${rs(c.votingFee)}.`;
-          ids.push(await addEntry({ id: p.id + '-v', type: 'votingFee', amount: got, ...base })); after.push({ op: 'update', coll: 'users', id: p.uid, data: { voting: true, updatedAt: now() } });
+          // the Council Member / Advisor title is given by itself from the year's gifts
+          ids.push(await addEntry({ id: p.id + '-v', type: 'votingFee', amount: got, ...base }));
         }
         after.push({ op: 'update', coll: 'payments', id: p.id, data: { status: 'verified', entryIds: ids, receivedAmount: got, adminNote: note, verifiedBy: uid(), verifiedAt: now(), updatedAt: now() } });
         await dbApi.batch(after);
@@ -347,7 +361,7 @@ export function install(ctx) {
     const tot = rows.reduce((a, r) => a + r.x.overdueAmt, 0), n = rows.filter(r => r.x.overdue.length).length;
     return `<div class="head"><h2>Monthly dues</h2><button data-act="sendReminders">Send reminders now</button><button data-act="publishNow">Update the members' list</button></div>
     <div class="card"><div class="kpis"><div><span>Members</span><b class="num">${rows.length}</b></div><div><span>With overdue dues</span><b class="num ${n ? 'bad' : ''}">${n}</b></div><div><span>Overdue in total</span><b class="num ${tot ? 'bad' : ''}">${num(tot)}</b></div><div><span>Due day</span><b class="num">${c.dueDay}</b></div></div>
-    <p class="mute xs" style="margin-bottom:0">Reminders go out by themselves on the 1st and after the due date, whenever the admin app is opened. Members can always see the list of overdue members on their Home page.</p></div>
+    <p class="mute xs" style="margin-bottom:0">Reminders go out by themselves on the 1st and after the due date, whenever the Chairman app is opened. Members can always see the list of overdue members on their Home page.</p></div>
     <div class="card"><div class="scroll"><table><tr><th>Member</th><th>Monthly</th><th>Paid months</th><th>Unpaid</th><th>Overdue</th><th>Overdue (Rs)</th><th>Personal fund</th></tr>${rows.map(({ p, x }) => `<tr><td>${esc(p.fullName)}</td><td>${num(L.rateFor(c, p, L.ymOf(d)))}</td><td>${x.paidMonths}</td><td>${x.unpaid.length}</td><td class="${x.overdue.length ? 'r' : ''}">${x.overdue.length}</td><td class="${x.overdueAmt ? 'r' : ''}">${num(x.overdueAmt)}</td><td>${num(x.personal)}</td></tr>`).join('') || '<tr><td colspan="7">No members yet. Members join from Pay › Membership, or in the family record.</td></tr>'}</table></div></div>`;
   };
   ACT.publishNow = async t => { await busy(t, async () => { S.pubDef = null; S.pubFund = null; S.pubFunds = null; S.pubDonors = null; await syncPublic(); toast('Updated for all members.'); }); };
@@ -368,7 +382,7 @@ export function install(ctx) {
       <div class="big num" style="font-size:30px">${rs(b.collected)}</div><div class="mute sm">collected${f.target ? ` of ${rs(f.target)}` : ''} · ${b.donors} donor(s)${b.paidOut ? ` · paid out ${rs(b.paidOut)}` : ''}</div>
       ${f.target ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}${f.deadline ? `<div class="mute xs">Until ${esc(fdate(f.deadline))}</div>` : ''}
       <div class="row" style="margin-top:10px">${f.status === 'collecting' ? `<button class="pri" data-act="payNew" data-kind="pool" data-fund="${esc(f.id)}">Donate</button>` : ''}
-      ${isAdmin() && !compact && f.kind === 'education' && f.status === 'collecting' ? `<button data-act="eduPaid" data-id="${esc(f.id)}">Fees paid</button>` : ''}${f.proofImg ? `<details><summary class="sm">Proof of payment</summary><img src="${f.proofImg}" alt="Paid fee challan" style="max-width:100%;border-radius:8px"></details>` : ''}
+      ${isAdmin() && !compact && f.kind === 'education' && f.status === 'collecting' ? `<button data-act="eduPaid" data-id="${esc(f.id)}">Fees paid</button>` : ''}${f.proofImg ? `<details><summary class="sm">Proof of payment</summary><img src="${esc(f.proofImg)}" alt="Paid fee challan" style="max-width:100%;border-radius:8px"></details>` : ''}
       ${isAdmin() && !compact ? `<button data-act="fundPayout" data-id="${esc(f.id)}">Record payout</button><button data-act="fundToggle" data-id="${esc(f.id)}">${f.status === 'collecting' ? 'Close fund' : 'Reopen'}</button>` : ''}</div></div>`;
   }
   ACT.newFund = () => fundDialog();
@@ -398,7 +412,7 @@ export function install(ctx) {
     ${polls.map(pollCard).join('') || '<div class="card"><p class="mute" style="margin:0">No polls yet.</p></div>'}
     ${ctx.X().appealsCard?.() || ''}
     <h3 style="margin:18px 0 10px">Special pool funds</h3>
-    <div class="grid">${funds.map(f => fundCard(f)).join('') || '<div class="card"><p class="mute" style="margin:0">No special fund yet. When the family needs money for one special purpose, the admin opens a fund here and everyone is notified.</p></div>'}</div>`;
+    <div class="grid">${funds.map(f => fundCard(f)).join('') || '<div class="card"><p class="mute" style="margin:0">No special fund yet. When the family needs money for one special purpose, the Chairman opens a fund here and everyone is notified.</p></div>'}</div>`;
   };
   function pollCard(p) {
     const votes = S.votes[p.id] || [], mine = votes.find(v => v.uid === uid()), seeVotes = isAdmin() || canVote();
@@ -453,13 +467,13 @@ export function install(ctx) {
   ACT.openPollFund = t => { const p = S.polls.find(x => x.id === t.dataset.id); dbApi.update('polls', p.id, { fundOpened: true }).catch(() => {}); fundDialog({ ...p.fund, pollId: p.id }); };
   ACT.delPoll = async t => { if (!window.confirm('Delete this poll and its result?')) return; await dbApi.remove('polls', t.dataset.id); toast('Deleted.'); };
 
-  /* ---------- fund summary for founders ---------- */
+  /* ---------- fund summary for Trustees ---------- */
   VIEWS.fund = () => {
     const live = isAdmin(), c = cfg();
     const f = live ? (() => { const st = L.fundState(c, S.entries); return { common: st.total, reserve: st.reserve, pool: st.pool, budget: st.budget, helped: st.helped, helpCount: st.helpCount, members: S.persons.filter(p => p.isMember && !p.deathDate).length, founders: S.users.filter(u => u.founder).length, Y: st.Y }; })() : S.pubFund;
-    if (!f) return `<h2>Fund</h2><div class="card"><p class="mute" style="margin:0">The fund summary is prepared by the admin and will appear here soon.</p></div>`;
+    if (!f) return `<h2>Fund</h2><div class="card"><p class="mute" style="margin:0">The fund summary is prepared by the Chairman and will appear here soon.</p></div>`;
     return `<h2 style="margin-bottom:12px">Fund available</h2><div class="card"><div class="mute sm">Common fund</div><div class="big num">${rs(f.common)}</div>
-     <div class="kpis"><div><span>Reserve (never spent)</span><b class="num">${num(f.reserve)}</b></div><div><span>Help Pool</span><b class="num">${num(f.pool)}</b></div><div><span>${f.Y} help budget left</span><b class="num">${num(f.budget)}</b></div><div><span>Helped in ${f.Y}</span><b class="num">${num(f.helped)}</b></div><div><span>Cases helped in ${f.Y}</span><b class="num">${f.helpCount}</b></div><div><span>Fund members</span><b class="num">${f.members}</b></div><div><span>Founders</span><b class="num">${f.founders}</b></div></div>
+     <div class="kpis"><div><span>Reserve (never spent)</span><b class="num">${num(f.reserve)}</b></div><div><span>Help Pool</span><b class="num">${num(f.pool)}</b></div><div><span>${f.Y} help budget left</span><b class="num">${num(f.budget)}</b></div><div><span>Helped in ${f.Y}</span><b class="num">${num(f.helped)}</b></div><div><span>Cases helped in ${f.Y}</span><b class="num">${f.helpCount}</b></div><div><span>Fund members</span><b class="num">${f.members}</b></div><div><span>Trustees</span><b class="num">${f.founders}</b></div></div>
      ${S.pubFund?.updatedAt && !live ? `<p class="mute xs" style="margin-bottom:0">Updated ${esc(fmtTime(S.pubFund.updatedAt))}</p>` : ''}</div>
      <p class="mute sm">Members' personal funds are not part of this number: they belong to the members.</p>`;
   };
@@ -468,13 +482,13 @@ export function install(ctx) {
   const chatHtml = m => {
     const mine = m.uid === uid();
     return `<div class="msg ${mine ? 'me' : ''}" data-mid="${esc(m.id)}"><div class="who">${esc(m.name || '')} · ${esc(fmtTime(m.createdAt))}${isAdmin() || mine ? ` <a href="#" data-act="chatDel" data-id="${esc(m.id)}" class="xs">delete</a>` : ''}</div>
-      ${m.kind === 'audio' ? `<audio controls preload="none" src="${m.audio}"></audio>${m.dur ? `<div class="xs mute">${m.dur}s</div>` : ''}` : m.kind === 'image' ? `<img src="${m.image}" alt="Picture from ${esc(m.name || '')}" style="max-width:100%;border-radius:10px">` : `<div>${esc(m.text).replace(/\n/g, '<br>')}</div>`}</div>`;
+      ${m.kind === 'audio' ? `<audio controls preload="none" src="${esc(m.audio)}"></audio>${m.dur ? `<div class="xs mute">${m.dur}s</div>` : ''}` : m.kind === 'image' ? `<img src="${esc(m.image)}" alt="Picture from ${esc(m.name || '')}" style="max-width:100%;border-radius:10px">` : `<div>${esc(m.text).replace(/\n/g, '<br>')}</div>`}</div>`;
   };
   VIEWS.chat = () => {
     const pics = isAdmin() || S.me.founder;
     return `<h2 style="margin-bottom:12px">Family chat</h2><div class="card chat"><div id="chatList" class="chatlist">${S.chat.map(chatHtml).join('') || '<p class="mute" id="chatEmpty">No messages yet. Say salam!</p>'}</div>
      <form data-form="chat" class="chatbar"><input id="chText" placeholder="Write a message" maxlength="1000" autocomplete="off" aria-label="Message"><button type="button" id="micBtn" data-act="chatMic" aria-label="Record a voice message">🎤</button>${pics ? '<label class="btn" title="Send a picture" style="min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;margin:0">📷<input type="file" id="chImg" accept="image/*" hidden></label>' : ''}<button class="pri">Send</button></form>
-     <p class="mute xs" style="margin:8px 0 0">Text and voice messages (up to 60 seconds) for everyone. ${pics ? 'You can also share pictures.' : 'Pictures are shared only by the admin and founders.'} Videos are not supported: share a link instead.</p></div>`;
+     <p class="mute xs" style="margin:8px 0 0">Text and voice messages (up to 60 seconds) for everyone. ${pics ? 'You can also share pictures.' : 'Pictures are shared only by the Chairman and Trustees.'} Videos are not supported: share a link instead.</p></div>`;
   };
   PATCH.chat = () => {
     const l = $('#chatList'); if (!l) return; const near = l.scrollHeight - l.scrollTop - l.clientHeight < 80;

@@ -1,6 +1,6 @@
 // Security: audit log of admin actions, sign-in history, new-device notice, app PIN lock and auto-lock,
 // sign-in lockout, sign out that clears this phone, password check before sensitive steps,
-// password-protected backups, and the admin's Security Center and Backup screens.
+// password-protected backups, and the Chairman's Security Center and Backup screens.
 export function installSecure(ctx) {
   const { L, S, VIEWS, AFTER, ACT, FORM, dbApi, authApi, now, newId, $, $$, esc, num, opt, field, inp, fdt, toast, friendly, busy, download, today, openDialog, closeDialog,
     cfg, uid, isAdmin, superAdmin, userName, render, plain, revive } = ctx;
@@ -24,7 +24,7 @@ export function installSecure(ctx) {
   let devInfo = '';
   async function audit(ops) {
     if (!isAdmin()) return;
-    ops = ops.filter(o => !SKIP.has(o.coll) && !(o.coll === 'notifications' && AUTO_NOTE.test(o.id)) && !(o.coll === 'system' && o.id === 'owner' && o.heartbeat) && !(o.coll === 'users' && o.id === uid() && o.data && Object.keys(o.data).every(k => ['lastSeen', 'updatedAt'].includes(k))));
+    ops = ops.filter(o => !SKIP.has(o.coll) && !String(o.coll).startsWith('dms') && !(o.coll === 'chatMeta' && o.id === 'reads') && !(o.coll === 'notifications' && AUTO_NOTE.test(o.id)) && !(o.coll === 'system' && o.id === 'owner' && o.heartbeat) && !(o.coll === 'users' && o.id === uid() && o.data && Object.keys(o.data).every(k => ['lastSeen', 'updatedAt'].includes(k))));
     if (!ops.length) return;
     const lines = ops.slice(0, 30).map(o => ({ op: o.op, coll: o.coll, id: String(o.id).slice(0, 60), keys: o.data ? Object.keys(o.data).filter(k => !['createdAt', 'updatedAt'].includes(k)).slice(0, 15) : [], info: summary(o.data) }));
     try { await raw.set('audit', newId('audit'), { at: now(), by: uid(), byName: S.me?.name || '', n: ops.length, ops: lines, device: devInfo }); } catch (e) { console.error('audit', e); }
@@ -211,7 +211,12 @@ export function installSecure(ctx) {
       ${due ? '<p class="bad sm" style="margin:6px 0 0">A backup is due.</p>' : '<p class="ok sm" style="margin:6px 0 0">Backups are up to date.</p>'}</div></div>
       <p class="sm mute">Back up the whole fund to a file on this phone. Then keep it safe: share it to your Google Drive or to WhatsApp "Message yourself", and keep one more copy on a computer or USB. With a backup password nobody can read the file without that password.</p>
       <button class="pri" data-act="backupNow" style="width:100%">Back up now</button></div>
-    <div class="card"><h3>Back up reminder</h3><p class="sm mute" style="margin:6px 0">The admin sees a reminder on the Dashboard when a backup is due.</p>
+    <div class="card"><h3>Is the data safe?</h3>
+      <p class="sm" style="margin:6px 0">The records do not live on any phone. They are kept in Google's Firestore database, copied by Google across its data centres. If a phone breaks, the app crashes or a new version is uploaded, nothing is lost: sign in again and everything is there.</p>
+      <ul class="sm" style="margin:6px 0;padding-inline-start:20px"><li>Ledger entries can only be added, never changed or deleted. A mistake is corrected by a cancelling entry, so the history stays complete.</li><li>Every entry has its own transaction ID with a check digit, so a typed or forged number is caught.</li><li>Each person's and each family's ledger is worked out from the same main ledger, so they always add up to it.</li><li>The backup below is your own copy, outside Google, in case the account itself is ever lost.</li></ul>
+      <div class="row"><button data-act="stXls">Download readable Excel workbook</button><a class="btn" href="#statement">Statements</a></div></div>
+    ${ctx.X().integrityCard?.() || ''}
+    <div class="card"><h3>Back up reminder</h3><p class="sm mute" style="margin:6px 0">The Chairman sees a reminder on the Dashboard when a backup is due.</p>
       <select id="bkEvery" aria-label="Back up reminder">${Object.keys(EVERY).map(k => opt(k, { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', off: 'Off' }[k], every)).join('')}</select></div>
     <div class="card"><h3>Restore</h3><p class="sm mute" style="margin:6px 0">Puts back the records from a backup file (records with the same ID are replaced). You will be asked for your password, and for the backup password if the file has one.</p>
       <label for="restoreFile2">Choose a backup file</label><input id="restoreFile2" type="file" accept=".json,.fwfb,application/json"><p id="bkMsg" class="sm"></p></div>`;
@@ -223,7 +228,7 @@ export function installSecure(ctx) {
   ACT.backupNow = () => openDialog(`<form data-form="backupNow" class="dlg" style="padding:0"><div class="dh"><h3>Back up now</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
     <label class="chk"><input type="checkbox" id="bkEnc" checked> Protect the file with a backup password (recommended)</label>
     <div id="bkEncW" class="fs">${field('bkP1', 'Backup password (10+ characters)', inp('bkP1', '', 'type="password" autocomplete="new-password"'))}${field('bkP2', 'Repeat the backup password', inp('bkP2', '', 'type="password" autocomplete="new-password"'))}</div>
-    <p class="sm mute" style="margin:0">Write the backup password down and keep it safe. Without it the file cannot be opened, not even by the admin.</p>
+    <p class="sm mute" style="margin:0">Write the backup password down and keep it safe. Without it the file cannot be opened, not even by the Chairman.</p>
     <label class="chk"><input type="checkbox" id="bkChat" checked> Include chat text messages (pictures and voice are left out to keep the file small)</label>
     <p class="err" id="bkErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Make the backup</button></div></form>`,
     () => $('#bkEnc').addEventListener('change', e => $('#bkEncW').classList.toggle('hidden', !e.target.checked)));
@@ -264,8 +269,10 @@ export function installSecure(ctx) {
     if (typed !== 'RESTORE') { msg.textContent = 'Restore cancelled.'; return; }
     const ops = [];
     const put = (coll, list) => (list || []).forEach(x => { const { id, ...d } = x; if (id || d.uid) ops.push({ op: 'set', coll, id: id || d.uid, data: d }); });
-    if (o.config) { const { id, ...d } = o.config; ops.push({ op: 'set', coll: 'config', id: 'main', data: d }); }
+    if (o.config) { const { id, ...d } = o.config; const cu = cfg().closedUpTo || ''; if (cu && String(d.closedUpTo || '') < cu) d.closedUpTo = cu; ops.push({ op: 'set', coll: 'config', id: 'main', data: d }); }
     if (o.counters) { const { id, ...d } = o.counters; ops.push({ op: 'set', coll: 'counters', id: 'receipts', data: d }); }
+    // ledger entries are never changed or deleted, so only the ones missing here are put back
+    const have = new Set((S.entries || []).map(e => e.id)); o.entries = (o.entries || []).filter(e => !have.has(e.id));
     for (const c of ['users', 'usernames', 'households', 'persons', 'entries', 'requests', 'payments', 'notifications', 'polls', 'specialFunds', 'chat', 'board', 'faces', 'avatars']) put(c, o[c]);
     msg.textContent = 'Restoring…';
     try { await dbApi.batch(ops); msg.textContent = `Restored ${ops.length} records.`; } catch (e) { msg.textContent = friendly(e); }
@@ -277,7 +284,7 @@ export function installSecure(ctx) {
     const lastB = lastBackupMs(), heir = S.owner?.heirUid;
     const checks = [
       [!!lastB && Date.now() - lastB < 31 * 864e5, 'A backup was made in the last month', '#backup'],
-      [!!heir, 'An heir is chosen for the admin rights', '#rights'],
+      [!!heir, 'An heir is chosen for the Chairman rights', '#rights'],
       [api.lockOn(), 'App lock (PIN or fingerprint) is on for this phone', '#prefs'],
       [admins.length <= 2, `Few people have admin rights (${admins.length})`, '#users'],
       [!S.users.some(u => u.status === 'pending' && Date.now() - L.toMs(u.createdAt) > 30 * 864e5), 'No old pending registrations', '#users'],
@@ -296,7 +303,7 @@ export function installSecure(ctx) {
      <div class="card"><h3>Recent sign-ins</h3>${api.signinRows((allHist || []).slice(0, 15))}</div>
     </div>
     <div class="card"><div class="head"><h3>Audit log</h3><input id="auQ" placeholder="Search name or record" style="max-width:260px" aria-label="Search the audit log"></div>
-     <p class="mute xs" style="margin:0 0 6px">Every change made by an admin is written here. Nobody can change or delete it, not even the admin.</p><div id="auList">${auditRows('')}</div></div>
+     <p class="mute xs" style="margin:0 0 6px">Every change made by an admin is written here. Nobody can change or delete it, not even the Chairman.</p><div id="auList">${auditRows('')}</div></div>
     <div class="card"><h3>Good habits</h3><ul class="sm" style="margin:6px 0;padding-inline-start:18px">
      <li>Never share your password or the backup password, also not with family.</li><li>Turn on the app PIN on every phone you use.</li><li>Sign out with "Sign out and clear this phone" on a shared or borrowed phone.</li><li>Look at "New devices" once a week.</li><li>SMS or authenticator codes at sign-in need the paid Firebase plan (see README).</li></ul></div>`;
   };

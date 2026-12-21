@@ -1,3 +1,4 @@
+import { voiceList, voiceName, setVoiceName, say } from './voice.js';
 // WhatsApp-style Settings for everyone (account, privacy & security, chats, notifications & sound, language,
 // assistant, weather, storage, help) and the profile pictures of members and their dependants.
 export function installPrefs(ctx) {
@@ -70,7 +71,6 @@ export function installPrefs(ctx) {
      ${row('security', '🔒', 'Privacy & security', 'App PIN lock, auto-lock, sign-in history')}
      ${row('chats', '💬', 'Chats', 'Theme, text size, wallpaper, Enter to send')}
      ${row('sound', '🔔', 'Notifications & sound', 'Message tone, vibration')}
-     ${row('lang', '🌐', 'Language', LANG === 'ur' ? 'اردو' : 'English')}
      ${row('assistant', '🤖', 'Assistant', 'Voice, speaking speed, language')}
      ${row('weather', '⛅', 'Weather', p.city || m.city || 'Choose your city')}
      ${row('storage', '🗂️', 'Storage & data', 'Clear the copy kept on this phone')}
@@ -102,16 +102,20 @@ export function installPrefs(ctx) {
       <p class="mute xs" style="margin:6px 0 0">Notifications reach you inside the app. Messages on the phone screen while the app is closed need the paid Firebase plan (see README).</p></div>`,
     lang: () => `<div class="card">${radios('lang', LANG, [['en', 'English'], ['ur', 'اردو (Urdu)']])}<p class="mute xs" style="margin:6px 0 0">The app restarts in the new language.</p></div>`,
     assistant: p => `<div class="card">${toggle('showAsst', p.showAsst, 'Show the assistant button', '')}${toggle('voice', p.voice, 'Speak the answers aloud', '')}
-      <h3 style="margin-top:12px">Answers in</h3>${radios('asstLang', p.asstLang, [['roman', 'Roman Urdu (Urdu in English letters)'], ['ur', 'اردو'], ['en', 'English']])}
-      <h3 style="margin-top:12px">Speaking speed</h3>${radios('voiceRate', p.voiceRate, [[0.8, 'Slow'], [1, 'Normal'], [1.2, 'Fast']])}</div>`,
+      <h3 style="margin-top:12px">Speaking speed</h3>${radios('voiceRate', p.voiceRate, [[0.8, 'Slow'], [1, 'Normal'], [1.2, 'Fast']])}
+      <h3 style="margin-top:12px">Voice</h3>${(() => { const vl = voiceList(); return vl.length ? `<select id="vPick" aria-label="Voice">${opt('', 'Automatic: the most natural voice on this phone', voiceName())}${vl.sort((a, b) => (b.natural - a.natural) || (a.lang < b.lang ? -1 : 1)).map(v => opt(v.name, `${v.natural ? '⭐ ' : ''}${v.name} (${v.lang})`, voiceName())).join('')}</select><div class="row" style="margin-top:6px"><button class="sm" data-act="vTest">▶️ Listen</button></div>` : '<p class="sm mute">This phone has no voices to choose from.</p>'; })()}
+      <p class="mute xs" style="margin:6px 0 0">The voice is the one built into your phone, so it is free; ⭐ marks the more natural ones. For the best Urdu voice, install Google's speech services or the Urdu voice in your phone's text-to-speech settings. Duas, Quran verses and Arabic phrases are never read aloud: they are shown as text only. A fully human-sounding live voice needs a paid service.</p></div>`,
     weather: p => `<div class="card"><h3>Weather city</h3><p class="sm mute" style="margin:6px 0">The Home page shows the weather for this city. Weather comes from the free Open-Meteo service.</p>
       ${field('wCity', 'City', inp('wCity', p.city || S.me.city || '', 'placeholder="e.g. Lahore"'))}<div class="row" style="margin-top:8px"><button class="pri" data-act="wSave">Save</button></div></div>`,
     storage: () => `<div class="card"><h3>Storage & data</h3><p class="sm mute" style="margin:6px 0">The app keeps a copy of your data on this phone so it opens fast and works without internet. "Sign out and clear this phone" removes that copy and signs you out. Do this on any phone that is not yours.</p>
       <button class="danger" data-act="signoutClean">Sign out and clear this phone</button></div>`,
     help: () => `<div class="card"><div class="brand"><img src="logo.svg" alt="" width="64" height="64"><div><h3>Family Welfare Fund</h3><div class="mute sm">by Junaid Khan</div></div></div>
-      <p class="sm">Help for our family, built to last for generations. Questions? Ask the assistant (the 🤖 button), or write to the admin in the chat.</p>
+      <p class="sm">Help for our family, built to last for generations. Questions? Ask the assistant (the 🤖 button), or write to the Chairman in the chat.</p>
       <p class="mute xs" style="margin:0">Times are shown as ${esc(L.zoneLabel())}, ${esc(L.fmtDT(Date.now()))}.</p></div>`,
   };
+  ACT.vTest = () => { const u = say(LANG === 'ur' ? 'السلام علیکم! میں آپ کی فیملی ویلفیئر فنڈ کی مددگار ہوں۔' : 'Assalam-o-Alaikum! I am your Family Welfare Fund helper.', { fallback: 'Assalam-o-Alaikum! Main aap ki Family Welfare Fund ki madadgar hoon.' }); if (!u) toast('This phone or browser has no voice to speak with. Check the text-to-speech settings of the phone.'); };
+  // voices load late on some phones
+  try { window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (sub === 'assistant') render(); }); } catch (e) {}
   ACT.prefOpen = t => { sub = t.dataset.k; render(); scrollTo?.(0, 0); };
   ACT.prefBack = () => { sub = ''; render(); };
   ACT.signoutClean = () => { if (window.confirm('Sign out and remove the fund data from this phone?')) X().signOut?.(); };
@@ -135,6 +139,7 @@ export function installPrefs(ctx) {
     await X().savePin?.(a); closeDialog(); toast('PIN lock is on.'); render();
   };
   document.addEventListener('change', e => {
+    if (e.target?.id === 'vPick') { setVoiceName(e.target.value); return toast('Saved.'); }
     const el = e.target; if (!el.matches?.('[data-pref]')) return;
     const k = el.dataset.pref, v = el.type === 'checkbox' ? el.checked : el.value;
     if (k === 'lang') return setLang(v);
