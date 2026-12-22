@@ -83,7 +83,7 @@ export function installMirath(ctx) {
     const cur = p.nominee || {};
     return `<div class="info" id="nomWrap"><b>Nominee</b><p class="xs mute" style="margin:2px 0 6px"><b>${esc(p.fullName)}</b> · On death, the personal fund is divided among the heirs by Islamic inheritance. The nominee receives it and hands it over to the heirs.</p>
       <div class="fs">${field('nomP', 'Nominee from the family', `<select id="nomP">${opt('', '— choose —', cur.personId || '')}${fam.map(f => opt(f.person.id, f.person.fullName, cur.personId || '')).join('')}${opt('other', 'Someone else', cur.personId ? '' : cur.name ? 'other' : '')}</select>`)}${field('nomN', 'Name (if someone else)', inp('nomN', cur.personId ? '' : cur.name || ''))}${field('nomPh', 'Nominee\'s mobile', inp('nomPh', cur.phone || '', 'type="tel"'))}</div>
-      ${isAdmin() && p.deathDate ? `<button type="button" class="pri" style="margin-top:8px" data-act="mirath" data-p="${esc(p.id)}">Divide the personal fund (inheritance)</button>` : ''}</div>`;
+      ${isAdmin() && p.deathDate ? `<p class="sm keep" style="margin:8px 0 0">The personal fund is divided under Control › Account transfers › Death cases.</p>` : ''}</div>`;
   };
   api.readNominees = () => {
     const pid = $('#nomP').value, name = pid && pid !== 'other' ? personById(pid)?.fullName || '' : $('#nomN').value.trim();
@@ -119,11 +119,11 @@ export function installMirath(ctx) {
       <button type="button" class="sm" data-act="mhAdd" style="margin-top:8px">+ Add an heir</button></div>
      ${r.warnings.map(w => `<p class="sm bad" style="margin:0">${esc(w)}</p>`).join('')}
      <div class="scroll"><table><tr><th>Heir</th><th>Share</th><th>Amount (Rs)</th><th>How</th></tr>${r.rows.map((x, i) => `<tr><td style="white-space:normal">${esc(x.name)} <span class="mute xs">${esc(KEYREL[x.key])}</span></td><td>${x.fr}</td><td><input data-ma="${i}" type="number" min="0" value="${x.v}" style="min-height:36px;padding:4px 8px;max-width:120px"></td><td>${x.id && personById(x.id)?.isMember ? `<select data-mw="${i}" aria-label="How"><option value="move">Into their personal fund</option><option value="cash">Paid in cash</option></select>` : '<select data-mw="' + i + '" aria-label="How"><option value="cash">Paid in cash</option></select>'}</td></tr>`).join('')}</table></div>
-     <p class="xs mute" style="margin:0">Not covered by this draft: grandchildren, grandparents, half or uterine brothers and sisters, nephews, uncles, a will (up to one third), debts, a missing person or an unborn child.</p>
-     <p class="err" id="mhErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Confirm and make receipts</button></div></form>`, d => {
+     <p class="xs mute keep" style="margin:0">Not covered by this draft: grandchildren, grandparents, half or uterine brothers and sisters, nephews, uncles, a will (up to one third), debts, a missing person or an unborn child.</p>
+     <p class="err" id="mhErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Show to the heirs (30 days)</button></div></form>`, d => {
       d.querySelectorAll('[data-mh]').forEach(x => x.addEventListener('change', () => { draft.heirs[+x.dataset.mh].on = x.checked; drawMirath(); }));
       d.querySelectorAll('[data-mk]').forEach(x => x.addEventListener('change', () => { draft.heirs[+x.dataset.mk].key = x.value; drawMirath(); }));
-      draft.rows = r.rows;
+      draft.rows = r.rows; draft.warnings = r.warnings;
     });
   }
   ACT.mhAdd = () => { const n = window.prompt('Name of the heir'); if (!n) return; draft.heirs.push({ id: '', name: n.trim(), key: 'sons', on: true }); drawMirath(); };
@@ -132,18 +132,9 @@ export function installMirath(ctx) {
     const total = rows.reduce((a, x) => a + x.v, 0);
     if (total > draft.bal) return $('#mhErr').textContent = `The amounts add up to ${rs(total)}, more than the ${rs(draft.bal)} in the fund.`;
     if (rows.some(x => x.key === 'unassigned')) return $('#mhErr').textContent = 'Give the "not assigned" part to an heir (after asking a scholar), or set it to 0.';
-    if (!window.confirm(`Divide ${rs(total)} between ${rows.length} heir(s)? This makes a receipt for each heir.`)) return;
-    const p = draft.p, code = p.id.slice(0, 6).toUpperCase(), ids = [];
-    try {
-      for (const [i, x] of rows.entries()) {
-        if (x.how === 'move' && x.id) {
-          ids.push(await addEntry({ id: `inh-${p.id}-${i}-o`, type: 'inheritOut', amount: x.v, personId: p.id, forPersonId: x.id, forPersonName: x.name, note: `Inheritance ${code}: to ${x.name}` }));
-          ids.push(await addEntry({ id: `inh-${p.id}-${i}-i`, type: 'inheritIn', amount: x.v, personId: x.id, forPersonId: p.id, forPersonName: p.fullName, note: `Inheritance from ${p.fullName}` }));
-        } else ids.push(await addEntry({ id: `inh-${p.id}-${i}-c`, type: 'inheritPaid', amount: x.v, personId: p.id, forPersonId: x.id || '', forPersonName: x.name, note: `Inheritance ${code}: paid to ${x.name}${p.nominee?.name ? ' through the nominee ' + p.nominee.name : ''}` }));
-        const o = x.id ? fundOwnerUid(personById(x.id)) : ''; if (o) X().notify?.(o, 'Inheritance', `${rs(x.v)} from the personal fund of the late ${p.fullName} for ${x.name}.`, 'info');
-      }
-      closeDialog(); toast(`Done. ${ids.length} receipt(s) made.`);
-    } catch (e) { $('#mhErr').textContent = friendly(e); }
+    if (!window.confirm(`Show this table (${rs(total)}, ${rows.length} heirs) to the heirs? They have 30 days to object. With no objection it divides by itself and every heir gets the receipt.`)) return;
+    try { await X().dcPublish(draft.p, rows, draft.warnings || []); closeDialog(); toast('Shown to the heirs. It divides by itself after 30 days if nobody objects.'); }
+    catch (e) { $('#mhErr').textContent = e?.message && !e.code ? e.message : friendly(e); }
   };
   return api;
 }

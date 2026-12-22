@@ -243,44 +243,74 @@ export function install(ctx) {
   };
 
   /* ---------- Pay page and payment form ---------- */
+  // v9.5: one place for every payment (dues, household, membership, common-fund donation, special fund, loan, gifts)
+  const KIND_UI = { monthly: ['🗓️', 'Monthly dues', 'Your monthly contribution'], household: ['👨‍👩‍👧', 'Whole household', 'You and the members in your care'], join: ['🤝', 'Membership', 'Registration and first months'], donation: ['💚', 'Common fund', 'Any amount, for the whole family'], pool: ['🎯', 'Special fund', 'Give to an open appeal'], loan: ['🔁', 'Loan instalment', 'Qarz-e-hasna repayment'], famRepay: ['🤝', 'Family qarz', 'Repay family savings used for you'], founder: ['👑', 'Trustee offer', 'Give towards the Trustee title'], voting: ['⚖️', 'Yearly gift', 'Advisor title for the year'] };
+  const MICON = { jazzcash: ['J', '#b4123c'], easypaisa: ['e', '#13a538'], bank: ['🏦', '#1f4fa3'], cash: ['💵', '#6b7280'] };
+  function payKinds() {
+    const ps = fundPersons(), funds = S.funds.filter(f => f.status === 'collecting'), kinds = [];
+    if (ps.some(p => p.isMember)) kinds.push('monthly'); if (ps.filter(p => p.isMember && !p.deathDate).length > 1) kinds.push('household'); if (ps.some(p => !p.isMember && !p.deathDate)) kinds.push('join'); kinds.push('donation');
+    if (funds.length) kinds.push('pool'); if ((S.programs || []).some(g => g.kind === 'loan' && g.status === 'active' && g.uid === uid())) kinds.push('loan');
+    if ((ctx.X().famDebts?.() || []).length) kinds.push('famRepay');
+    { const o = ctx.X().trusteeOffer?.(); if (!S.me.founder && o && o.started && !o.over) kinds.push('founder'); } if (!S.me.founder && !S.me.voting) kinds.push('voting');
+    return kinds;
+  }
+  const acctRows = A => [['jazzcash', [['Number', A.jazzcash?.no], ['Title', A.jazzcash?.title]]], ['easypaisa', [['Number', A.easypaisa?.no], ['Title', A.easypaisa?.title]]], ['bank', [['Bank', A.bank?.name], ['Title', A.bank?.title], ['Account / IBAN', A.bank?.account]]]].filter(([, r]) => r.some(x => x[1]));
+  const copyBtn = v => `<button type="button" class="copyb" data-act="copyTxt" data-v="${esc(v)}" aria-label="Copy">Copy</button>`;
+  const mBadge = k => { const [t, col] = MICON[k] || ['•', '#888']; return `<span class="mbadge" style="background:${col}">${t}</span>`; };
+  const acctCard = (k, rows) => `<div class="acct">${mBadge(k)}<div class="t"><b>${esc(METHOD[k] || k)}</b>${rows.filter(r => r[1]).map(r => `<div class="ar"><span class="mute">${r[0]}</span><span class="num">${esc(r[1])}</span>${r[0] === 'Title' || r[0] === 'Bank' ? '' : copyBtn(r[1])}</div>`).join('')}</div></div>`;
+  ACT.copyTxt = async t => { try { await navigator.clipboard.writeText(t.dataset.v || ''); toast('Copied.'); } catch (e) { window.prompt('Copy this:', t.dataset.v || ''); } };
   VIEWS.pay = () => {
-    const c = cfg(), A = c.accounts, P = S.payments.slice().sort((a, b) => ts(b.createdAt) - ts(a.createdAt));
-    const E = allEntries().filter(e => e.uid === uid() || e.benefUid === uid()).slice().reverse();
-    const acct = (name, rows) => rows.some(r => r[1]) ? `<div class="li"><div class="t"><b>${name}</b>${rows.filter(r => r[1]).map(r => `<div class="sm"><span class="mute">${r[0]}</span> ${esc(r[1])}</div>`).join('')}</div></div>` : '';
-    const st = { pending: tag('Waiting for the Chairman', 'acc'), verified: tag('Verified', 'ok'), rejected: tag('Rejected', 'bad'), cancelled: tag('Cancelled') };
-    const fundsOpen = S.funds.filter(f => f.status === 'collecting');
-    return `<div class="head"><h2>Pay</h2><button class="pri" data-act="payNew">Make a payment</button></div>
-    <div class="card"><h3>Give any amount to the common fund</h3><p class="sm" style="margin-top:6px">Anyone can donate to the common fund separately, whenever they like, as much as they like, like the Trustees' first contributions. The whole amount helps the family: ${Math.round((1 - c.reservePct) * 100)}% goes to the Help Pool and ${Math.round(c.reservePct * 100)}% to the Reserve that is never spent.</p><button class="pri" data-act="payNew" data-kind="donation">Donate to the common fund</button></div>
-    <div class="grid"><div class="card"><h3>Other things you can pay</h3><div class="row" style="margin-top:8px"><button data-act="payNew" data-kind="monthly">Monthly contribution</button><button data-act="payNew" data-kind="join">Membership</button>${fundsOpen.length ? '<button data-act="payNew" data-kind="pool">Special fund</button>' : ''}${!S.me.founder && ctx.X().trusteeOffer?.()?.started && !ctx.X().trusteeOffer?.()?.over ? '<button data-act="payNew" data-kind="founder">👑 Trustee offer</button>' : ''}${!S.me.founder ? '<button data-act="payNew" data-kind="voting">⚖️ Yearly gift: Council Member or Advisor</button>' : ''}</div></div>
-    <div class="card"><h3>Send the money to</h3>${acct('JazzCash', [['Number', A.jazzcash.no], ['Title', A.jazzcash.title]]) + acct('Easypaisa', [['Number', A.easypaisa.no], ['Title', A.easypaisa.title]]) + acct('Bank', [['Bank', A.bank.name], ['Title', A.bank.title], ['Account / IBAN', A.bank.account]]) || '<p class="mute sm">The Chairman has not added the account details yet. Ask the Chairman.</p>'}<p class="mute xs" style="margin-bottom:0">After you send the money, press "Make a payment", write the transaction ID and attach the screenshot. Your payment is counted after the Chairman verifies it.</p></div></div>
-    <div class="card"><h3>My payments</h3>${P.map(p => `<div class="li tap" data-act="openPayment" data-id="${esc(p.id)}" tabindex="0" role="button"><div class="t"><b>${esc(L.PAY_KINDS[p.kind] || p.kind)}</b>${st[p.status] || ''}<div class="mute sm">${esc(fdate(p.paidOn))} · ${esc(METHOD[p.method] || '')}${p.personName ? ' · ' + esc(p.personName) : ''}${p.kind === 'household' ? ' · ' + (p.lines || []).length + ' <span>people</span>' : ''}${p.fundTitle ? ' · ' + esc(p.fundTitle) : ''}</div><div class="mute xs"><span>Sent</span>: <span class="dt">${esc(fmtTime(p.createdAt))}</span>${p.verifiedAt ? ` · <span>${p.status === 'rejected' ? 'Rejected' : 'Verified'}</span>: <span class="dt">${esc(fmtTime(p.verifiedAt))}</span>` : ''}</div>${p.adminNote ? `<div class="sm">Admin: ${esc(p.adminNote)}</div>` : ''}</div><div class="a num">${num(p.amount)}</div></div>`).join('') || '<p class="mute sm">No payments yet.</p>'}</div>
-    <div class="card"><h3>My receipts</h3>${E.map(entryRow).join('') || '<p class="mute sm">Receipts appear here after the Chairman verifies a payment.</p>'}</div>`;
+    const c = cfg(), A = c.accounts || {}, E0 = allEntries(), d = new Date(), P = S.payments.slice().sort((a, b) => ts(b.createdAt) - ts(a.createdAt));
+    const E = E0.filter(e => e.uid === uid() || e.benefUid === uid()).slice().reverse();
+    const st = { pending: tag('Waiting for checking', 'acc'), verified: tag('Verified', 'ok'), rejected: tag('Rejected', 'bad'), cancelled: tag('Cancelled') };
+    const mems = fundPersons().filter(p => p.isMember && !p.deathDate);
+    let due = 0, months = 0; for (const p of mems) { const x = L.personDues(c, p, E0, d); due += (x.unpaidAmt || 0); months += (x.unpaid || []).length; }
+    const pend = P.filter(p => p.status === 'pending'), pendAmt = pend.reduce((a, p) => a + (+p.amount || 0), 0);
+    const kinds = payKinds(), rows = acctRows(A);
+    const showAll = !!S.payAll;
+    return `<div class="payhero"><div class="ph-top"><span>${due ? 'Due now' : 'All dues paid'}</span>${mems.length ? `<span class="ph-chip">${mems.length} <span>${mems.length > 1 ? 'members' : 'member'}</span></span>` : ''}</div>
+      <div class="ph-amt num">${rs(due)}</div>
+      <div class="ph-sub">${due ? `${months} <span>month(s) unpaid</span>` : '<span>Thank you. You are up to date.</span>'}${pendAmt ? ` · ${rs(pendAmt)} <span>being checked</span>` : ''}</div>
+      <div class="ph-act"><button class="phb" data-act="payNew" data-kind="${due && kinds.includes('household') ? 'household' : kinds.includes('monthly') ? 'monthly' : 'donation'}">${due ? 'Pay dues' : 'Make a payment'}</button><button class="phb ghost" data-act="payNew" data-kind="donation">Give to the common fund</button></div></div>
+    <h3 class="pay-h">What would you like to pay?</h3>
+    <div class="paygrid">${kinds.map(k => { const [i, t, sub] = KIND_UI[k] || ['💳', L.PAY_KINDS[k] || k, '']; return `<button class="paytile" data-act="payNew" data-kind="${k}"><span class="pti">${i}</span><b>${t}</b><span class="mute">${sub}</span></button>`; }).join('')}</div>
+    <h3 class="pay-h">Send the money to</h3>
+    <div class="acctgrid">${rows.map(([k, r]) => acctCard(k, r)).join('') || '<div class="card"><p class="mute sm" style="margin:0">The Chairman has not added the account details yet.</p></div>'}</div>
+    ${pend.length ? `<h3 class="pay-h">Being checked</h3><div class="card">${pend.map(p => payRow(p, st)).join('')}</div>` : ''}
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3>My payments</h3>${P.length > 6 ? `<button class="sm" data-act="payAll">${showAll ? 'Show fewer' : 'Show all'}</button>` : ''}</div>${(showAll ? P : P.slice(0, 6)).map(p => payRow(p, st)).join('') || '<p class="mute sm">No payments yet.</p>'}</div>
+    <div class="card"><h3>My receipts</h3>${(showAll ? E : E.slice(0, 8)).map(entryRow).join('') || '<p class="mute sm">Receipts appear here after a payment is checked.</p>'}</div>`;
   };
+  ACT.payAll = () => { S.payAll = !S.payAll; render(); };
+  function payRow(p, st) {
+    const [i] = KIND_UI[p.kind] || ['💳'];
+    return `<div class="li tap" data-act="openPayment" data-id="${esc(p.id)}" tabindex="0" role="button"><span class="pti sm">${i}</span><div class="t"><b>${esc(L.PAY_KINDS[p.kind] || p.kind)}</b> ${st[p.status] || ''}<div class="mute sm">${esc(fdate(p.paidOn))} · ${esc(METHOD[p.method] || '')}${p.personName ? ' · ' + esc(p.personName) : ''}${p.kind === 'household' ? ' · ' + (p.lines || []).length + ' <span>people</span>' : ''}${p.fundTitle ? ' · ' + esc(p.fundTitle) : ''}</div>${p.adminNote ? `<div class="sm">Admin: ${esc(p.adminNote)}</div>` : ''}</div><div class="a num">${num(p.amount)}</div></div>`;
+  }
 
   let rcptImg = '';
   function payForm(pre = {}) {
     const c = cfg(), ps = fundPersons(), funds = S.funds.filter(f => f.status === 'collecting');
-    const kinds = [];
-    if (ps.some(p => !p.isMember && !p.deathDate)) kinds.push('join'); if (ps.filter(p => p.isMember && !p.deathDate).length > 1) kinds.push('household'); if (ps.some(p => p.isMember)) kinds.push('monthly'); kinds.push('donation');
-    if (funds.length) kinds.push('pool'); if (!S.me.founder) kinds.push('founder'); if (!S.me.founder && !S.me.voting) kinds.push('voting');
-    const myLoans = (S.programs || []).filter(g => g.kind === 'loan' && g.status === 'active' && g.uid === uid()); if (myLoans.length) kinds.push('loan');
+    const kinds = payKinds(), A = c.accounts || {}, accts = Object.fromEntries(acctRows(A));
+    const myLoans = (S.programs || []).filter(g => g.kind === 'loan' && g.status === 'active' && g.uid === uid());
     const kind = kinds.includes(pre.kind) ? pre.kind : kinds[0]; rcptImg = '';
     const hasMonthly = ps.some(p => p.isMember);
     openDialog(`<form data-form="payment" class="dlg" style="padding:0"><div class="dh"><h3>Make a payment</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
-     ${field('pyKind', 'What are you paying for?', `<select id="pyKind">${kinds.map(k => opt(k, L.PAY_KINDS[k] + (k === 'donation' ? ' (any amount)' : ''), kind)).join('')}</select>`)}
+     <div class="fld"><label>Pay for</label><div class="kchips" role="radiogroup">${kinds.map(k => `<button type="button" class="kchip${k === kind ? ' on' : ''}" data-k="${k}" role="radio" aria-checked="${k === kind}">${(KIND_UI[k] || ['💳'])[0]} ${(KIND_UI[k] || ['', L.PAY_KINDS[k]])[1]}</button>`).join('')}</div><select id="pyKind" class="hidden" aria-hidden="true" tabindex="-1">${kinds.map(k => opt(k, L.PAY_KINDS[k], kind)).join('')}</select></div>
      <div id="pyPW">${field('pyP', 'For whom', '<select id="pyP"></select>')}</div>
      <div id="pyNW">${field('pyN', 'How many months', inp('pyN', 1, 'type="number" min="1" max="36" inputmode="numeric"'))}</div>
      <div id="pyFW">${field('pyF', 'Which special fund', `<select id="pyF">${funds.map(f => opt(f.id, f.title, pre.fundId)).join('')}</select>`)}</div>
+     <div id="pyQW">${field('pyQ', 'Which family qarz', `<select id="pyQ">${(ctx.X().famDebts?.() || []).map(x => opt(x.rid + '|' + x.borrower + '|' + x.lender, `${x.borrowerName} → ${x.lenderName}: ${rs(x.left)} left`, pre.q)).join('')}</select>`)}</div>
      <div id="pyLW">${field('pyL', 'Which loan', `<select id="pyL">${myLoans.map(g => opt(g.id, `${g.personName}: ${rs(g.amount)}, ${rs(g.monthly)} a month`, pre.loanId)).join('')}</select>`)}</div>
      <div id="pyHW" class="info"><b>Who is included</b>${ps.filter(p => p.isMember && !p.deathDate).map(p => `<label class="chk" style="margin-top:6px"><input type="checkbox" data-hhp="${esc(p.id)}" checked> ${esc(p.fullName)}${p.relation ? ' — ' + esc(p.relation) : ''}</label>`).join('')}</div>
      <div class="info" id="pyCalc"></div>
-     ${field('pyAmt', 'Amount you sent (Rs)', inp('pyAmt', '', 'type="number" min="1" inputmode="numeric"'))}
-     <div class="fs">${field('pyM', 'You paid by', `<select id="pyM">${Object.entries(METHOD).map(([k, v]) => opt(k, v)).join('')}</select>`)}${field('pyD', 'Date you paid', inp('pyD', today(), 'type="date"'))}</div>
+     <div class="fld"><label>Pay by</label><div class="mtiles" role="radiogroup">${Object.entries(METHOD).map(([k, v], i) => `<button type="button" class="mtile${i === 0 ? ' on' : ''}" data-m="${k}" role="radio" aria-checked="${i === 0}">${mBadge(k)}<span>${esc(v)}</span></button>`).join('')}</div><select id="pyM" class="hidden" aria-hidden="true" tabindex="-1">${Object.entries(METHOD).map(([k, v]) => opt(k, v)).join('')}</select></div>
+     <div id="pyTo"></div>
+     <div class="paysum" id="pySum"><div class="ps-l">Total to send</div><div class="ps-amt num"><span>Rs</span> <input id="pyAmt" type="number" min="1" inputmode="numeric" aria-label="Amount you sent (Rs)" placeholder="0"></div><div id="pyBrk" class="ps-brk"></div></div>
+     ${field('pyD', 'Date you paid', inp('pyD', today(), 'type="date"'))}
      <div class="fs">${field('pyT', 'JazzCash / Easypaisa / bank reference (TID)', inp('pyT', '', 'autocomplete="off"'))}${field('pyFrom', 'Sent from (your number / account, optional)', inp('pyFrom', ''))}</div>
-     ${field('pyR', 'Receipt screenshot or photo * (needed for JazzCash, Easypaisa or bank)', '<input id="pyR" type="file" accept="image/*">')}<img id="pyPrev" alt="Receipt preview" class="hidden" style="max-width:100%;max-height:220px;border-radius:10px">
+     <div class="fld" id="pyRW"><label for="pyR">Receipt screenshot *</label><label class="drop" for="pyR"><span class="dri">📎</span><span id="pyRL">Tap to attach the screenshot or a photo</span><input id="pyR" type="file" accept="image/*"></label><img id="pyPrev" alt="Receipt preview" class="hidden" style="max-width:100%;max-height:220px;border-radius:12px;margin-top:8px"></div>
      ${field('pyNote', 'Note (optional)', inp('pyNote', ''))}
-     <p class="sm mute" style="margin:0">Your payment is counted only after the Chairman checks it against the account. Wrong or duplicate payments can be rejected.</p>
-     <p class="err" id="pyE"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send for verification</button></div></form>`,
+     ${ctx.X().agreeBox?.() || ''}
+     <p class="err" id="pyE"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri" style="flex:1" ${ctx.X().agreeBox ? 'disabled' : ''}>Send for checking</button></div></form>`,
     () => {
       const fillP = () => {
         const k = $('#pyKind').value, list = ps.filter(p => !p.deathDate && (k === 'join' ? !p.isMember : p.isMember));
@@ -289,17 +319,28 @@ export function install(ctx) {
       };
       const calc = () => {
         const k = $('#pyKind').value;
-        $('#pyPW').classList.toggle('hidden', !(k === 'join' || k === 'monthly')); $('#pyNW').classList.toggle('hidden', !(k === 'join' || k === 'monthly' || k === 'household')); $('#pyFW').classList.toggle('hidden', k !== 'pool'); $('#pyHW').classList.toggle('hidden', k !== 'household'); $('#pyLW').classList.toggle('hidden', k !== 'loan');
-        const plan = payPlan(); $('#pyCalc').innerHTML = plan.html; $('#pyCalc').classList.toggle('hidden', !plan.html);
-        if (!$('#pyAmt').dataset.mine && plan.min) $('#pyAmt').value = plan.min;
+        $('#pyPW').classList.toggle('hidden', !(k === 'join' || k === 'monthly')); $('#pyNW').classList.toggle('hidden', !(k === 'join' || k === 'monthly' || k === 'household')); $('#pyFW').classList.toggle('hidden', k !== 'pool'); $('#pyHW').classList.toggle('hidden', k !== 'household'); $('#pyLW').classList.toggle('hidden', k !== 'loan'); $('#pyQW').classList.toggle('hidden', k !== 'famRepay');
+        const plan = payPlan(), m = $('#pyM').value, fee = L.txFeeFor(cfg(), m);
+        $('#pyCalc').innerHTML = plan.html; $('#pyCalc').classList.toggle('hidden', !plan.html);
+        if (!$('#pyAmt').dataset.mine) $('#pyAmt').value = plan.min ? plan.min + fee : '';
+        const ac = accts[m]; $('#pyTo').innerHTML = ac ? `<div class="sendto"><div class="mute xs">Send to</div>${acctCard(m, ac)}</div>` : '';
+        $('#pyRW').classList.toggle('hidden', m === 'cash');
+        brk();
+      };
+      const brk = () => {
+        const plan = payPlan(), fee = L.txFeeFor(cfg(), $('#pyM').value), amt = Math.round(+$('#pyAmt').value || 0), k = $('#pyKind').value;
+        const lab = (KIND_UI[k] || ['', L.PAY_KINDS[k]])[1];
+        $('#pyBrk').innerHTML = `<div><span>${esc(lab)}</span><span class="num">${rs(Math.max(0, amt - fee))}</span></div>${fee ? `<div><span>Transaction fee</span><span class="num">${rs(fee)}</span></div>` : ''}${plan.min && amt && amt < plan.min + fee ? `<div class="bad"><span>At least</span><span class="num">${rs(plan.min + fee)}</span></div>` : ''}`;
       };
       $('#pyKind').addEventListener('change', () => { $('#pyAmt').dataset.mine = ''; $('#pyAmt').value = ''; $('#pyP').innerHTML = ''; fillP(); calc(); });
-      ['#pyP', '#pyN', '#pyF', '#pyL'].forEach(s => $(s).addEventListener('change', () => { $('#pyAmt').dataset.mine = ''; calc(); })); $('#pyN').addEventListener('input', () => { $('#pyAmt').dataset.mine = ''; calc(); });
+      ['#pyP', '#pyN', '#pyF', '#pyL', '#pyQ', '#pyM'].forEach(s => $(s).addEventListener('change', () => { $('#pyAmt').dataset.mine = ''; calc(); })); $('#pyN').addEventListener('input', () => { $('#pyAmt').dataset.mine = ''; calc(); });
       $$('[data-hhp]').forEach(x => x.addEventListener('change', () => { $('#pyAmt').dataset.mine = ''; calc(); }));
-      $('#pyAmt').addEventListener('input', () => { $('#pyAmt').dataset.mine = '1'; });
+      $('#pyAmt').addEventListener('input', () => { $('#pyAmt').dataset.mine = '1'; brk(); });
+      $$('.kchip').forEach(b => b.addEventListener('click', () => { $$('.kchip').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); $('#pyKind').value = b.dataset.k; $('#pyKind').dispatchEvent(new Event('change')); }));
+      $$('.mtile').forEach(b => b.addEventListener('click', () => { $$('.mtile').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); $('#pyM').value = b.dataset.m; $('#pyM').dispatchEvent(new Event('change')); }));
       $('#pyR').addEventListener('change', async e => {
         const f = e.target.files[0]; rcptImg = ''; $('#pyPrev').classList.add('hidden'); if (!f) return;
-        try { rcptImg = await compressImage(f, 1100, 380000); $('#pyPrev').src = rcptImg; $('#pyPrev').classList.remove('hidden'); } catch (x) { $('#pyE').textContent = 'This picture could not be used. Try another screenshot.'; e.target.value = ''; }
+        try { rcptImg = await compressImage(f, 1100, 380000); $('#pyPrev').src = rcptImg; $('#pyPrev').classList.remove('hidden'); $('#pyRL').textContent = '✓ ' + (f.name || 'Picture attached'); $('#pyR').classList.remove('miss'); } catch (x) { $('#pyE').textContent = 'This picture could not be used. Try another screenshot.'; e.target.value = ''; }
       });
       fillP(); calc();
     });
@@ -307,6 +348,13 @@ export function install(ctx) {
   // what the form currently asks the member to pay
   function payPlan() {
     const c = cfg(), k = $('#pyKind').value, plan = { kind: k, min: 0, html: '', months: [], reg: 0, personId: '', fundId: '', lines: [] };
+    if (k === 'famRepay') {
+      const [rid, b, l] = String($('#pyQ')?.value || '').split('|'), x = (ctx.X().famDebts?.() || []).find(y => y.rid === rid && y.borrower === b && y.lender === l);
+      if (!x) { plan.err = 'Choose the family qarz.'; return plan; }
+      plan.famRepay = { rid, borrower: b, lender: l }; plan.max = x.left; plan.personId = b;
+      plan.html = `<b>${esc(x.borrowerName)}</b> → <b>${esc(x.lenderName)}</b>: <span>left to repay</span> <b>${rs(x.left)}</b>. <span>Any part, any time. It goes back into their personal fund with a receipt.</span>`;
+      return plan;
+    }
     if (k === 'loan') {
       const g = (S.programs || []).find(x => x.id === $('#pyL')?.value); if (!g) return plan;
       const ls = L.loanState(g, allEntries()); plan.loanId = g.id; plan.min = Math.min(ls.left, Math.max(+g.monthly || 0, ls.behind));
@@ -330,22 +378,28 @@ export function install(ctx) {
       plan.html = `${plan.reg ? `Registration fee <b>${rs(plan.reg)}</b> + ` : ''}${plan.months.length} month(s) <b>${rs(mt)}</b> (${esc(plan.months.length > 3 ? L.fmtMonth(plan.months[0]) + ' – ' + L.fmtMonth(plan.months.at(-1)) : plan.months.map(L.fmtMonth).join(', '))})<br>Total at least <b>${rs(plan.min)}</b>. If you send more, the extra is split the same way: ${Math.round(c.commonPct * 100)}% common fund, the rest your personal fund.`;
     } else if (k === 'donation') plan.html = 'Any amount, no limit. The whole amount goes to the common fund and cannot be taken back.';
     else if (k === 'pool') { const f = S.funds.find(x => x.id === $('#pyF').value); plan.fundId = f?.id || ''; plan.html = f ? `<b>${esc(f.title)}</b>${f.purpose ? ': ' + esc(f.purpose) : ''}<br>This money is kept apart from the common fund and used only for this purpose.` : 'Choose the fund.'; }
-    else if (k === 'founder') { const o = ctx.X().trusteeOffer?.() || {}; plan.min = 1000; plan.html = `Trustee offer: give <b>${rs(c.founderFee)}</b> in total to the common fund by ${esc(ctx.fdate(o.last || ''))} and you become a Trustee for life. You have given ${rs(o.gave || 0)} so far. The whole amount goes to the common fund.`; }
-    else if (k === 'voting') { plan.min = 1000; plan.html = `Yearly gift to the common fund. <b>${rs(c.advisorYearly)}</b> in a year: Advisor (you see the whole fund and give your opinion on support). <b>${rs(c.votingFee)}</b> in a year: Council Member (you also vote). The title comes by itself and lasts through the next year.`; }
+    else if (k === 'founder') { const o = ctx.X().trusteeOffer?.() || {}; plan.min = 1000; plan.html = `Trustee offer: give <b>${rs(c.founderFee)}</b> in total to the common fund by ${esc(ctx.fdate(o.last || ''))} and you become a Trustee. You have given ${rs(o.gave || 0)} so far. The whole amount goes to the common fund.`; }
+    else if (k === 'voting') { plan.min = 1000; plan.html = `Yearly gift to the common fund. <b>${rs(c.votingFee)}</b> in a year makes you an Advisor: you see the files after verification, give your opinion and an amount, and vote. The title comes by itself when the amount is reached.`; }
     return plan;
   }
-  ACT.payNew = t => payForm({ kind: t.dataset?.kind, p: t.dataset?.p, fundId: t.dataset?.fund });
+  ACT.payNew = t => payForm({ kind: t.dataset?.kind, p: t.dataset?.p, fundId: t.dataset?.fund, q: t.dataset?.q });
   FORM.payment = async f => {
     const err = $('#pyE'); err.textContent = '';
-    const plan = payPlan(), amount = Math.round(+$('#pyAmt').value || 0), method = $('#pyM').value, txn = $('#pyT').value.trim();
+    const plan = payPlan(), amount = Math.round(+$('#pyAmt').value || 0), method = $('#pyM').value, txn = $('#pyT').value.trim(), fee = L.txFeeFor(cfg(), method);
     if (plan.err) return err.textContent = plan.err;
+    const agree = ctx.X().agreeVal?.(); if (ctx.X().agreeBox && !agree) return err.textContent = 'Please tick that you agree to the Terms and Conditions.';
     if (!(amount > 0)) return err.textContent = 'Enter the amount you sent.';
-    if (plan.min && amount < plan.min) return err.textContent = `The amount must be at least ${rs(plan.min)}.`;
+    if (amount <= fee) return err.textContent = `The amount must be more than the transaction fee of ${rs(fee)}.`;
+    if (plan.min && amount < plan.min + fee) return err.textContent = `The amount must be at least ${rs(plan.min + fee)} (${rs(plan.min)} + ${rs(fee)} transaction fee).`;
     if (plan.kind === 'pool' && !plan.fundId) return err.textContent = 'Choose the special fund.';
+    if (plan.kind === 'famRepay' && amount - fee > plan.max) return err.textContent = `Only ${rs(plan.max)} is left to repay (plus the ${rs(fee)} fee).`;
     if (method !== 'cash' && !rcptImg) { $('#pyR')?.classList.add('miss'); $('#pyR')?.focus(); return err.textContent = 'Please attach the receipt picture (screenshot or photo). The amount is counted only after the Chairman checks it.'; }
     const p = personById(plan.personId), fnd = S.funds.find(x => x.id === plan.fundId);
-    await dbApi.set('payments', newId('payments'), { uid: uid(), name: S.me.name, kind: plan.kind, personId: p?.id || '', personName: p?.fullName || '', months: plan.months, regFee: plan.reg, lines: plan.lines, amount, fundId: plan.fundId, fundTitle: fnd?.title || '', ...(plan.loanId ? { loanId: plan.loanId } : {}), method, txnId: txn, paidOn: $('#pyD').value || today(), fromAccount: $('#pyFrom').value.trim(), note: $('#pyNote').value.trim(), receiptImg: rcptImg, status: 'pending', createdAt: now(), updatedAt: now() });
-    closeDialog(); toast('Sent. You will get a receipt once the Chairman verifies it.');
+    await dbApi.set('payments', newId('payments'), { uid: uid(), name: S.me.name, kind: plan.kind, personId: p?.id || '', personName: p?.fullName || '', months: plan.months, regFee: plan.reg, lines: plan.lines, amount, ...(fee ? { fee } : {}), fundId: plan.fundId, fundTitle: fnd?.title || '', ...(plan.loanId ? { loanId: plan.loanId } : {}), ...(plan.famRepay ? { famRepay: plan.famRepay } : {}), ...(agree ? { agree } : {}), method, txnId: txn, paidOn: $('#pyD').value || today(), fromAccount: $('#pyFrom').value.trim(), note: $('#pyNote').value.trim(), receiptImg: rcptImg, status: 'pending', createdAt: now(), updatedAt: now() });
+    const lab = (KIND_UI[plan.kind] || ['', L.PAY_KINDS[plan.kind]])[1];
+    openDialog(`<div class="dh"><h3>Payment sent</h3><button type="button" data-act="close" aria-label="Close">✕</button></div><div class="paydone"><div class="pd-ic">✓</div><div class="pd-amt num">${rs(amount)}</div><div class="mute">${esc(lab)}${p ? ' · ' + esc(p.fullName) : ''}${fnd ? ' · ' + esc(fnd.title) : ''}</div>
+      <div class="kv sm" style="color:inherit;text-align:start;margin-top:14px"><span>Paid by</span><span>${esc(METHOD[method] || '')}</span>${fee ? `<span>Transaction fee</span><span>${rs(fee)}</span>` : ''}<span>Reference</span><span>${esc(txn || '—')}</span><span>Status</span><span>Being checked</span></div>
+      <p class="sm" style="margin:14px 0 0">Your receipt appears under Pay once the payment is checked.</p></div><div class="row"><button class="pri" data-act="close" style="flex:1">Done</button></div>`);
   };
   ACT.openPayment = t => openPayment(t.dataset.id);
 
@@ -368,7 +422,7 @@ export function install(ctx) {
      ${p.kind === 'household' ? `<div class="info"><b>Split between</b>${(p.lines || []).map(l => `<div class="li" style="padding:6px 0"><div class="t">${esc(l.personName)}<div class="mute xs">${esc((l.months || []).map(L.fmtMonth).join(', '))}</div></div><div class="a num">${num(l.amount)}</div></div>`).join('')}</div>` : ''}
      ${p.note ? `<div class="info">${esc(p.note)}</div>` : ''}${p.adminNote ? `<div class="info">Admin: ${esc(p.adminNote)}</div>` : ''}
      ${p.receiptImg ? `<img src="${esc(p.receiptImg)}" alt="Receipt picture" style="max-width:100%;border-radius:10px;border:1px solid var(--line)">` : '<p class="mute sm">No picture attached.</p>'}
-     ${admin && p.status === 'pending' ? `<div class="fs">${field('vpAmt', 'Amount you received (Rs)', inp('vpAmt', p.amount, 'type="number"'))}${field('vpNote', 'Note (required if you reject)', inp('vpNote', ''))}</div>
+     ${admin && p.status === 'pending' ? `<div class="fs">${field('vpAmt', 'Amount you received (Rs)', inp('vpAmt', p.amount, 'type="number"'))}${p.fee ? `<p class="sm keep" style="margin:0"><span>Includes the transaction fee of</span> <b>${rs(p.fee)}</b>: <span>it goes to the Transaction fees head, the rest to the payment.</span></p>` : ''}${field('vpNote', 'Note (required if you reject)', inp('vpNote', ''))}</div>
        <p class="err" id="vpE"></p><div class="row"><button class="pri" data-act="verifyPay" data-id="${esc(p.id)}">Verify & record</button><button class="danger" data-act="rejectPay" data-id="${esc(p.id)}">Reject</button></div>` : ''}
      ${!admin && p.status === 'pending' ? `<div class="row"><button class="danger" data-act="cancelPay" data-id="${esc(p.id)}">Cancel this payment</button></div>` : ''}
      ${(p.entryIds || []).length ? `<div class="row">${p.entryIds.map((e, i) => `<button data-receipt="${esc(e)}">Receipt ${i + 1}</button>`).join('')}</div>` : ''}`);
@@ -381,11 +435,11 @@ export function install(ctx) {
   };
   ACT.verifyPay = async t => {
     const p = S.payments.find(x => x.id === t.dataset.id), err = $('#vpE'); err.textContent = '';
-    const c = cfg(), got = Math.round(+$('#vpAmt').value || 0), note = $('#vpNote').value.trim();
+    const c = cfg(), fee = Math.max(0, Math.round(+p.fee || 0)), gotAll = Math.round(+$('#vpAmt').value || 0), got = Math.max(0, gotAll - fee), note = $('#vpNote').value.trim();   // v9.5: the transaction fee goes to its own head
     if (!(got > 0) && !(p.kind === 'qurbani' && p.useSavings)) return err.textContent = 'Enter the amount you received.';
     await busy(t, async () => {
       try {
-        const ids = [], base = { date: p.paidOn || today(), uid: p.uid, paymentId: p.id, account: p.method || '', note: [METHOD[p.method], p.txnId].filter(Boolean).join(' · ') };
+        const ids = [], base = { date: p.paidOn || today(), uid: p.uid, paymentId: p.id, account: p.method || '', note: [METHOD[p.method], p.txnId].filter(Boolean).join(' · '), ...(p.agree?.v ? { agreeV: p.agree.v, agreeAt: L.toMs(p.agree.at) || Date.now() } : {}) };
         const person = personById(p.personId), after = [];
         if (p.kind === 'join' || p.kind === 'monthly') {
           if (!person) return err.textContent = 'This person is no longer in the family record.';
@@ -415,6 +469,11 @@ export function install(ctx) {
           try { ids.push(...await ctx.X().verifyQurbani(p, got, base)); } catch (x) { if (x?.msg) return err.textContent = x.msg; throw x; }
         } else if (p.kind === 'donation') ids.push(await addEntry({ id: p.id + '-d', type: 'donation', amount: got, ...base }));
         else if (p.kind === 'pool') ids.push(await addEntry({ id: p.id + '-f', type: 'poolDonation', amount: got, fundId: p.fundId, ...base }));
+        else if (p.kind === 'famRepay' && p.famRepay) {
+          const x = (ctx.X().famLoans?.() || []).find(y => y.rid === p.famRepay.rid && y.borrower === p.famRepay.borrower && y.lender === p.famRepay.lender);
+          if (!x) return err.textContent = 'This family qarz is not found.'; if (got > x.left) return err.textContent = `${rs(got)} is more than the ${rs(x.left)} left.`;
+          ids.push(await addEntry({ id: p.id + '-k', type: 'famRepayIn', amount: got, personId: x.lender, forPersonId: x.borrower, forPersonName: x.borrowerName, requestId: x.rid, ...base, note: `Family qarz repaid by ${x.borrowerName}` }));
+        }
         else if (p.kind === 'loan') {
           const g = (S.programs || []).find(x => x.id === p.loanId); if (!g) return err.textContent = 'This loan is not found.';
           const ls = L.loanState(g, S.entries); if (got > ls.left) return err.textContent = `${rs(got)} is more than the ${rs(ls.left)} left on this loan.`;
@@ -425,9 +484,10 @@ export function install(ctx) {
           // counts toward the Trustee offer; the title is given by itself once the total is reached in the offer window
           ids.push(await addEntry({ id: p.id + '-x', type: 'founderFee', amount: got, ...base }));
         } else if (p.kind === 'voting') {
-          // the Council Member / Advisor title is given by itself from the year's gifts
+          // the Advisor title is given by itself from the year's gifts
           ids.push(await addEntry({ id: p.id + '-v', type: 'votingFee', amount: got, ...base }));
         }
+        if (fee > 0) ids.push(await addEntry({ id: p.id + '-fee', type: 'txFeeIn', amount: fee, ...base, note: `Transaction fee (${METHOD[p.method] || p.method || ''}), paid by the member` }));
         after.push({ op: 'update', coll: 'payments', id: p.id, data: { status: 'verified', entryIds: ids, receivedAmount: got, adminNote: note, verifiedBy: uid(), verifiedAt: now(), updatedAt: now() } });
         await dbApi.batch(after);
         api.notify(p.uid, 'Payment verified', `Your payment of ${rs(got)} (${L.PAY_KINDS[p.kind]}) is verified and recorded. ${ids.length > 1 ? ids.length + ' receipts are' : 'The receipt is'} under Pay.`, 'payment');

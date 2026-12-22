@@ -12,6 +12,18 @@ import { installFamily } from './familyhub.js';
 import { installAssistant } from './assistant.js';
 import { installCauses } from './causes.js';
 import { installMirath } from './mirath.js';
+import { installDeath } from './deathcase.js';
+import { installContacts } from './contacts.js';
+import { installTestData } from './testdata.js';
+import { installReceived } from './received.js';
+import { installFamConsent } from './famconsent.js';
+import { installFamLoan } from './famloan.js';
+import { installTerms } from './terms.js';
+import { installNotices } from './notices.js';
+import { installSysJobs } from './sysjobs.js';
+import { installBackupX } from './backupx.js';
+import { installAppUpdate } from './appupdate.js';
+import { installFunders } from './funders.js';
 import { installRules } from './rules.js';
 import { installQuiz, ownToText, textToOwn } from './quiz.js';
 import { installFundOps } from './fundops.js';
@@ -116,7 +128,23 @@ const uid = () => S.au?.uid;
 // The Chairman email only starts the fund. After that the Chairman ("owner") is whoever system/owner names:
 // rights can be handed to a capable family member, or pass to the chosen heir (see Chairman's rights).
 const emailAdmin = () => !!(S.au?.emailVerified && S.au.email && S.au.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
-const superAdmin = () => !!S.au?.emailVerified && (S.owner ? S.owner.uid === S.au.uid : emailAdmin());
+const realChair = () => !!S.au?.emailVerified && (S.owner ? S.owner.uid === S.au.uid : emailAdmin());
+const superAdmin = () => !S.viewAs && realChair();
+// v9.5: the Chairman can look at the app as a Trustee, Advisor, Verification Officer or Member. Preview only: nothing is saved.
+const VIEW_AS = { trustee: 'Trustee', advisor: 'Advisor', verifier: 'Verification Officer', member: 'Member' };
+const viewOverlay = (m, k) => ({ ...m, role: 'member', founder: k === 'trustee', voting: k === 'trustee' || k === 'advisor', lapsed: false, advisor: false, title: k === 'advisor' ? 'council' : '', titleSet: '', verifier: k === 'verifier' });
+function setViewAs(k) {
+  if (!realChair()) return; if (!S.viewAs) S.meReal = S.me;
+  S.viewAs = k && VIEW_AS[k] ? k : null;
+  S.me = S.viewAs ? viewOverlay(S.meReal, S.viewAs) : S.meReal;
+  if (S.viewAs) { S.cEntries = S.entries; S.cRequests = S.requests; S.cInfo = { persons: S.persons, households: S.households, users: S.users }; }
+  location.hash = ''; render();
+}
+for (const k of ['set', 'update', 'remove', 'setSub', 'add', 'nextReceipt', 'batch', 'commit']) { const f = dbApi[k]; if (typeof f === 'function') dbApi[k] = (...a) => S.viewAs ? Promise.reject(new Error('Preview only: nothing is saved while you look at the app as another role.')) : f(...a); }
+// v9.5: acting Chairman. When the Chairman has not opened the app for actingDays (or marked himself away), the most senior
+// Trustee who claims it holds the Chairman's office until he is back. The one-time clear, roles and titles stay his alone.
+const chairAwayNow = () => { const s = S.chairSeen; if (!s) return false; const days = +(S.cfgRaw?.actingDays || 15); return Date.now() - L.toMs(s.at) > days * 864e5 || (+s.awayUntil || 0) > Date.now(); };
+const actingNow = () => !S.viewAs && !!S.me?.acting && S.me?.role === 'admin';
 const isAdmin = () => superAdmin() || (S.me?.role === 'admin' && S.me?.status === 'approved');
 const isFounder = () => superAdmin() || !!S.me?.founder;
 const canVote = () => superAdmin() || !!S.me?.founder || (!!S.me?.voting && !S.me?.lapsed);
@@ -169,9 +197,12 @@ authApi.onChange(u => {
   stopAll(); S.au = u; S.me = null; S.meLoaded = false; S.owner = null; S.ownerLoaded = false;
   if (!u) { S.route = S.route === 'signup' || S.route === 'forgot' ? S.route : 'signin'; return render(); }
   if (!u.emailVerified) return render();
-  S.unsub.push(dbApi.listenDoc('users', u.uid, d => { S.me = d; S.meLoaded = true; afterProfile(); render(); }, e => { S.meLoaded = true; fail(e); render(); }));
+  S.unsub.push(dbApi.listenDoc('users', u.uid, d => { S.meReal = d; S.me = S.viewAs ? viewOverlay(d, S.viewAs) : d; S.meLoaded = true; afterProfile(); render(); }, e => { S.meLoaded = true; fail(e); render(); }));
   // who the Chairman is (readable by admins and by the chosen heir only; others simply get "no permission")
   S.unsub.push(dbApi.listenDoc('system', 'owner', d => { S.owner = d; S.ownerLoaded = true; afterProfile(); schedule(); }, () => { S.ownerLoaded = true; afterProfile(); schedule(); }));
+  S.unsub.push(dbApi.listenDoc('system', 'chairSeen', d => { S.chairSeen = d; afterProfile(); schedule(); }, () => {}));
+  S.unsub.push(dbApi.listenDoc('system', 'acting', d => { S.acting = d; afterProfile(); schedule(); }, () => {}));
+  S.unsub.push(dbApi.listenDoc('system', 'actingOrder', d => { S.actOrder = d; schedule(); }, () => {}));
   X.onSignIn?.(u);
   render();
 });
@@ -187,7 +218,7 @@ async function afterProfile() {
   }
   X.ownerTasks?.();
   const want = !S.me ? null : isAdmin() ? 'admin' : S.me.status === 'approved' ? 'member' : null;
-  const key = want ? want + (S.me.founder ? 'F' : '') + (S.me.voting ? 'V' : '') + (S.me.advisor ? 'A' : '') + (S.me.lapsed ? 'L' : '') : null;
+  const key = want ? want + (S.me.founder ? 'F' : '') + (S.me.voting ? 'V' : '') + (S.me.advisor ? 'A' : '') + (S.me.lapsed ? 'L' : '') + (actingNow() ? 'X' : '') : null;
   if (key !== S.dataKey) startData(want, key);
 }
 function startData(role, key) {
@@ -203,6 +234,11 @@ function startData(role, key) {
   S.dataUnsub.push(dbApi.listenDoc('chatMeta', 'mute', d => { S.chatMute = d; schedule(); }, quiet));
   S.dataUnsub.push(dbApi.listenDoc('chatMeta', 'reads', d => { S.chatReads = d || {}; schedule(); }, quiet));
   S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'directory', d => { S.pubDir = d; schedule(); }, quiet));
+  S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'released', d => { S.pubRel = d; schedule(); }, quiet));
+  if (role !== 'admin' && (S.me?.founder || S.me?.advisor || (S.me?.voting && !S.me?.lapsed))) S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'health', d => { S.pubHealth = d; schedule(); }, quiet));
+  S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'contacts', d => { S.pubContacts = d; schedule(); }, quiet));
+  S.dataUnsub.push(dbApi.listenDoc('config', 'testMode', d => { S.testMode = d; schedule(); }, quiet));
+  if (role === 'admin') S.dataUnsub.push(dbApi.listenDoc('system', 'launch', d => { S.launch = d; schedule(); }, quiet));
   if (dbApi.listenArr) S.dataUnsub.push(dbApi.listenArr('dms', 'members', me, d => { S.dms = d; schedule(); }, quiet));
   sub('avatars', null, null, d => { S.avatars = Object.fromEntries(d.map(x => [x.id, x.img])); schedule(); }, quiet);
   sub('board', null, null, d => { S.board = d; schedule(); }, quiet);
@@ -219,6 +255,12 @@ function startData(role, key) {
   S.dataUnsub.push(dbApi.listenDoc('system', 'succession', d => { S.succession = d; schedule(); }, quiet));
   if (role === 'admin' || S.me?.founder) sub('meetings', 'aud', 'trustees', d => { S.meetTrustees = d; schedule(); }, quiet);
   if (role === 'admin') sub('reconciliations', null, null, d => { S.recons = d; schedule(); }, quiet);
+  sub('audits', null, null, d => { S.audits = d; schedule(); }, quiet);
+  if (role === 'admin') sub('notices', null, null, d => { S.notices = d; schedule(); }, quiet); else sub('notices', 'uid', me, d => { S.notices = d; schedule(); }, quiet);
+  if (role === 'admin') sub('famConsents', null, null, d => { S.famConsents = d; schedule(); }, quiet); else sub('famConsents', 'uid', me, d => { S.famConsents = d; schedule(); }, quiet);
+  if (role === 'admin' || S.me?.founder) { sub('deathCases', null, null, d => { S.deaths = d; schedule(); }, quiet); sub('deathConfirms', null, null, d => { S.deathConf = d; schedule(); }, quiet); sub('deathObjections', null, null, d => { S.deathObj = d; schedule(); }, quiet); }
+  else { S.dataUnsub.push(dbApi.listenArr('deathCases', 'heirUids', me, d => { S.deaths = d; schedule(); }, quiet)); sub('deathObjections', 'uid', me, d => { S.deathObj = d; schedule(); }, quiet); }
+  if (role === 'admin') sub('linkRequests', null, null, d => { S.linkReqs = d; schedule(); }, quiet); else sub('linkRequests', 'uid', me, d => { S.myLinkReqs = d; schedule(); }, quiet);
   if (role === 'admin' || S.me?.founder) sub('transfers', null, null, d => { S.transfers = d; schedule(); }, quiet);
   if (role === 'admin' || S.me?.founder) sub('closings', null, null, d => { S.closings = d; schedule(); }, quiet);
   if (role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor) sub('proposals', null, null, d => { S.proposals = d; X.watchProposals?.(); schedule(); }, quiet);
@@ -228,7 +270,7 @@ function startData(role, key) {
   else sub('quizAnswers', 'uid', me, d => { S.quizMine = d; schedule(); }, quiet);
   for (const [k, id] of [['pubTiers', 'tiers'], ['pubEvents', 'events'], ['pubYearly', 'yearly'], ['pubTree', 'tree'], ['pubFounders', 'founders'], ['pubQuiz', 'quiz'], ['pubMonthly', 'monthly'], ['pubNews', 'autonews']]) S.dataUnsub.push(dbApi.listenDoc('publicInfo', id, d => { S[k] = d; schedule(); }, quiet));
   if (role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor) {
-    // Trustees and Council Members: the whole ledger and every request (read only), plus the family summary the Chairman app publishes
+    // Trustees and Advisors: the whole ledger and every request (read only), plus the family summary the Chairman app publishes
     if (role !== 'admin') {
       sub('entries', null, null, d => { S.cEntries = d.sort(byDate); schedule(); }, fail);
       sub('requests', null, null, d => { S.cRequests = d; X.watchReqVotes?.(); schedule(); }, fail);
@@ -268,20 +310,20 @@ function startData(role, key) {
 }
 
 /* ================= render ================= */
-let rq = 0; const schedule = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); X.afterData?.(); }); };
+let rq = 0; const schedule = () => { if (S.clearing) return; if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); X.afterData?.(); }); };
 addEventListener('hashchange', () => { S.dirtyView = null; document.body.classList.remove('navopen'); render(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('navopen')) document.body.classList.remove('navopen'); });
-const ADMIN_TABS = () => [['dashboard', 'Home'], ['desk', 'My Desk'], ['payments', 'Payments'], ['allrequests', 'Withdrawals'], ['ledger', 'Ledger'], ['books', 'Books & audit'], ['invoices', 'Invoices'], ['statement', 'Statements'], ['verifytx', 'Verify transaction'], ['familyfunds', 'Family funds'], ['dues', 'Dues'], ['families', 'Families'], ['users', 'Users'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Daily quiz'], ['meet', 'Meetings'], ['expenses', 'Gifts & expenses'], ['reconcile', 'Reconciliation'], ['kafalat', 'Kafalat'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ['founders', 'Trustees & Council'], ['alerts', 'Alerts'], ['reports', 'Reports'], ['rules', 'Rules'], ['settings', 'Fund settings'], ['backup', 'Backup'], ['security', 'Security'], ...(superAdmin() ? [['rights', 'Chairman\'s rights']] : []), '|', ['council', 'Council room'], ['home', 'My account'], ['pay', 'Pay'], ['family', 'My family'], ['requests', 'Withdraw'], ['prefs', 'Settings']];
-const memberTabs = () => [['home', 'Home'], ...(X.hasDesk?.() ? [['desk', 'My Desk']] : []), ...(isCouncil() ? [['council', 'Fund overview']] : []), ['pay', 'Pay'], ['invoices', 'My invoices'], ['statement', 'My statement'], ['verifytx', 'Verify transaction'], ['family', 'My family'], ['requests', 'Withdraw'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Daily quiz'], ['meet', 'Meetings'], ...(isCouncil() ? [['kafalat', 'Kafalat'], ['expenses', 'Gifts & expenses']] : []), ['founders', 'Trustees & Council'], ...(S.me?.founder ? [['contacts', 'Member records']] : []), ['alerts', 'Alerts'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ...(!isCouncil() ? [['fund', 'Fund report']] : []), ...(X.heirCanClaim?.() ? [['rights', 'Chairman\'s rights']] : []), ['rules', 'Rules'], ['prefs', 'Settings']];
+const ADMIN_TABS = () => [['dashboard', 'Home'], ['desk', 'My Desk'], ['payments', 'Payments'], ['allrequests', 'Withdrawals'], ['ledger', 'Ledger'], ['received', 'Money received'], ['books', 'Books & audit'], ['invoices', 'Invoices'], ['statement', 'Statements'], ['verifytx', 'Verify transaction'], ['familyfunds', 'Family funds'], ['dues', 'Dues'], ['families', 'Families'], ['users', 'Users'], ['transfers', 'Account transfers'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Daily quiz'], ['meet', 'Meetings'], ['expenses', 'Gifts & expenses'], ['reconcile', 'Reconciliation'], ['kafalat', 'Kafalat'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ['founders', 'Trustees & Advisors'], ['alerts', 'Alerts'], ['reports', 'Reports'], ['rules', 'Rules'], ['terms', 'Terms & Conditions'], ['notices', 'Notices'], ['settings', 'Fund settings'], ['backup', 'Backup'], ['security', 'Security'], ...(superAdmin() ? [['rights', 'Chairman\'s rights']] : []), '|', ['council', 'Fund overview'], ['home', 'My account'], ['pay', 'Pay'], ['family', 'My family'], ['requests', 'Withdraw'], ['prefs', 'Settings']];
+const memberTabs = () => [['home', 'Home'], ...(X.hasDesk?.() ? [['desk', 'My Desk']] : []), ...(isCouncil() ? [['council', 'Fund overview']] : []), ['pay', 'Pay'], ['invoices', 'My invoices'], ['statement', 'My statement'], ['verifytx', 'Verify transaction'], ['family', 'My family'], ['requests', 'Withdraw'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Daily quiz'], ['meet', 'Meetings'], ...(isCouncil() ? [['kafalat', 'Kafalat'], ['expenses', 'Gifts & expenses']] : []), ['founders', 'Trustees & Advisors'], ...(S.me?.founder ? [['contacts', 'Member records']] : []), ['alerts', 'Alerts'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ...(!isCouncil() ? [['fund', 'Fund report']] : []), ...(X.heirCanClaim?.() ? [['rights', 'Chairman\'s rights']] : []), ['rules', 'Rules'], ['terms', 'Terms & Conditions'], ['notices', 'Notices'], ['prefs', 'Settings']];
 
 // The main head tabs; every section sits in a drop-down under one of them.
 const NAV_GROUPS = (admin, council, founder) => admin ? [
   // v9.4 the Chairman: Home (his own account too), his desk, the money and books, the people, and Control
   ['home', 'Home', '🏡', ['dashboard', 'alerts', 'home', 'requests', 'pay', 'family']],
   ['desk', 'My Desk', '', ['desk', 'allrequests', 'payments', 'programs', 'kafalat', 'expenses', 'appeals', 'meet', 'polls']],
-  ['money', 'Money', '💰', ['books', 'ledger', 'invoices', 'dues', 'familyfunds', 'statement', 'reconcile', 'reports', 'verifytx', 'qurbani']],
+  ['money', 'Money', '💰', ['books', 'received', 'ledger', 'invoices', 'dues', 'familyfunds', 'statement', 'reconcile', 'reports', 'verifytx', 'qurbani']],
   ['family', 'People', '👪', ['families', 'users', 'founders', 'chat', 'board', 'quiz']],
-  ['admin', 'Control', '⚙️', ['settings', 'council', 'rules', 'backup', 'security', 'rights', 'prefs']]
+  ['admin', 'Control', '⚙️', ['settings', 'transfers', 'council', 'rules', 'terms', 'notices', 'backup', 'security', 'rights', 'prefs']]
 ] : X.hasDesk?.() ? [
   // officials: My Desk holds all their work
   ['home', 'Home', '🏡', ['home', 'alerts']],
@@ -289,19 +331,19 @@ const NAV_GROUPS = (admin, council, founder) => admin ? [
   ['money', 'Money', '💰', ['pay', 'invoices', 'statement', 'verifytx', 'qurbani', 'fund']],
   ['help', 'Withdraw', '🤝', ['requests', 'programs', 'appeals']],
   ['family', 'Family', '👪', ['family', 'contacts', 'chat', 'board', 'quiz', 'founders']],
-  ['more', 'More', '⚙️', ['rules', 'prefs', 'rights']]
+  ['more', 'More', '⚙️', ['notices', 'rules', 'terms', 'prefs', 'rights']]
 ] : [
   // members: what they do most, in plain words
   ['home', 'Home', '🏡', ['home', 'alerts']],
   ['money', 'Money', '💰', ['pay', 'invoices', 'statement', 'verifytx', 'qurbani', 'fund']],
   ['help', 'Withdraw', '🤝', ['requests', 'programs', 'appeals']],
   ['family', 'Family', '👪', ['family', 'chat', 'board', 'polls', 'meet', 'quiz', 'founders']],
-  ['more', 'More', '⚙️', ['rules', 'prefs', 'rights']]
+  ['more', 'More', '⚙️', ['notices', 'rules', 'terms', 'prefs', 'rights']]
 ];
 function closeGroups(except) { for (const g of document.querySelectorAll('nav.tabs .grp.open')) if (g !== except) { g.classList.remove('open'); g.querySelector('.gh')?.setAttribute('aria-expanded', 'false'); } }
 addEventListener('click', e => { if (!e.target.closest?.('nav.tabs .grp')) closeGroups(); });
 // Small picture for each section, so the menu is easy to scan.
-const TAB_ICON = { verify: '🔎', programs: '🎓', appeals: '⚖️', quiz: '🧠', meet: '📹', expenses: '🎁', reconcile: '🧮', kafalat: '🤲', dashboard: '📊', payments: '💳', allrequests: '🤝', ledger: '📒', familyfunds: '👪', dues: '⏰', families: '🏠', users: '👤', polls: '🗳️', qurbani: '🐂', chat: '💬', board: '📰', founders: '⭐', alerts: '🔔', reports: '📈', rules: '📜', settings: '⚙️', backup: '💾', security: '🛡️', rights: '🔑', council: '🏛️', home: '🏡', pay: '💵', family: '👨‍👩‍👧', requests: '🤝', prefs: '🔧', fund: '📈' };
+const TAB_ICON = { verify: '🔎', programs: '🎓', appeals: '⚖️', quiz: '🧠', meet: '📹', expenses: '🎁', reconcile: '🧮', kafalat: '🤲', dashboard: '📊', payments: '💳', allrequests: '🤝', ledger: '📒', familyfunds: '👪', dues: '⏰', families: '🏠', users: '👤', polls: '🗳️', qurbani: '🐂', chat: '💬', board: '📰', founders: '⭐', alerts: '🔔', reports: '📈', rules: '📜', terms: '📄', notices: '📨', settings: '⚙️', backup: '💾', security: '🛡️', rights: '🔑', council: '🏛️', home: '🏡', pay: '💵', family: '👨‍👩‍👧', requests: '🤝', prefs: '🔧', fund: '📈' };
 // Bring the open section into view in the tab bar (sideways on a phone, up and down in the side menu on a computer).
 function showTab(a) {
   const nav = a.closest('nav.tabs'); if (!nav) return;
@@ -372,6 +414,9 @@ function render() {
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); try { if (selStart != null) el.setSelectionRange(selStart, selStart); } catch (e) {} }
   AFTER[v]?.();
   X.afterRender?.(v);
+  { let b = document.getElementById('viewStrip');
+    if (S.viewAs) { if (!b) { b = document.createElement('div'); b.id = 'viewStrip'; b.className = 'viewstrip'; document.body.prepend(b); } b.innerHTML = `👁 <span>Viewing as</span> <b>${esc(VIEW_AS[S.viewAs])}</b>: <span>preview only, nothing is saved.</span> <button type="button" class="sm" data-act="viewAs" data-k="">Back to Chairman</button>`; }
+    else if (b) b.remove(); }
 }
 
 
@@ -505,8 +550,10 @@ function entryRow(e) {
 
 VIEWS.family = () => {
   const hs = myHouseholds();
-  if (!hs.length) return `<div class="card"><h2>My family record</h2><p>Add your household and every member: spouse, children with their B-Form numbers, and parents who live with you. Help from the fund is only for people in this record, and members get the most help.</p><button class="pri" data-act="newHousehold">Create my family record</button></div>`;
-  return `<div class="head"><h2>My family record</h2><button data-act="newHousehold">+ Another household</button></div>
+  const lr = (S.myLinkReqs || []).slice().sort((a, b) => L.toMs(b.at) - L.toMs(a.at)).slice(0, 3), LRS = { pending: ['Waiting for the Chairman', 'acc'], done: ['Linked', 'ok'], declined: ['Not approved', 'bad'] };
+  const lrCard = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">👪 Account links</h3><button class="sm" data-act="linkReq">Ask the Chairman</button></div>${lr.map(x => `<div class="li"><div class="t"><b>${esc(LINK_KIND[x.kind] || '')}</b>: <span data-notr>${esc(x.who || '')}</span>${x.reply ? `<div class="xs mute" data-notr>${esc(x.reply)}</div>` : ''}</div><span class="tag ${LRS[x.status]?.[1] || ''}">${esc(LRS[x.status]?.[0] || x.status)}</span></div>`).join('')}</div>`;
+  if (!hs.length) return `<div class="card"><h2>My family record</h2><p>Add your household and every member: spouse, children with their B-Form numbers, and parents who live with you. Help from the fund is only for people in this record, and members get the most help.</p><button class="pri" data-act="newHousehold">Create my family record</button></div>${lrCard}`;
+  return `<div class="head"><h2>My family record</h2><button data-act="newHousehold">+ Another household</button></div>${lrCard}${X.deathRcpts?.() || ''}
   <p class="mute sm" style="margin-top:0">When a son or daughter is marked as married, they move to their own household automatically, still linked to yours. New or changed details are checked by the Chairman. Elderly mother or father can be added to any child's household with "+ Mother / father". To make someone a fund member, open <a href="#pay">Pay</a> and choose "Membership".</p>
   ${hs.map(householdCard).join('')}`;
 };
@@ -568,10 +615,17 @@ VIEWS.profile = () => {
 };
 
 /* ================= person / household forms ================= */
+// v9.5: a window closes with its ✕ (always visible at the top), a tap outside it, Esc on a laptop, or the phone's back button
 function openDialog(html, onMount) {
-  const d = $('#dlg'); $('#dlgBody').innerHTML = html; if (!d.open) d.showModal(); onMount?.(d);
+  const d = $('#dlg'); $('#dlgBody').innerHTML = html;
+  if (!d.open) { d.showModal(); window.__dlgAt = Date.now(); try { history.pushState({ dlg: 1 }, '', location.href); } catch (e) {} }
+  d.scrollTop = 0; onMount?.(d);
 }
 const closeDialog = () => { const d = $('#dlg'); if (d.open) d.close(); };
+{ const d = document.getElementById('dlg');
+  d?.addEventListener('click', e => { if (e.target === d) closeDialog(); });
+  d?.addEventListener('close', () => { if (history.state?.dlg) { try { history.back(); } catch (e) {} } });
+  addEventListener('popstate', () => { const x = document.getElementById('dlg'); if (x?.open && Date.now() - (window.__dlgAt || 0) > 500) x.close(); }); }
 
 
 function householdForm(h) {
@@ -596,6 +650,124 @@ async function saveHousehold(form) {
 }
 
 
+/* ================= v9.4 account transfers =================
+   - A member asks to look after a parent's fund (only for a parent named in their own record), or a young person who has
+     turned 18 asks for their own record. The Chairman approves and links in Account transfers.
+   - Before it, the Chairman can release an account: an elder's own login is set aside, or a child at 18 is marked ready.
+   - Everything stays: personal fund, receipts and history move with the record, and every step can be reversed. */
+const LINK_KIND = { father: 'Look after my father\'s fund', mother: 'Look after my mother\'s fund', self: 'My own record (I am 18 or older)' };
+// v9.5: only a record the Chairman has released can be asked for: an elder's account, or a child who has turned 18
+const relList = k => (S.pubRel?.list || []).filter(x => k === 'self' ? x.kind === 'child' : x.kind === 'elder');
+ACT.linkReq = () => openDialog(`<form data-form="linkReq" class="dlg" style="padding:0"><div class="dh"><h3>Ask the Chairman to link an account</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+  ${field('lkK', 'What do you need?', `<select id="lkK">${Object.entries(LINK_KIND).map(([k, l]) => opt(k, l)).join('')}</select>`)}
+  ${field('lkN', 'Whose account', '<select id="lkN"></select>')}<div class="info keep" id="lkNone">No account has been released for this yet. The Chairman releases it first; then you can ask here.</div>
+  ${field('lkI', 'CNIC or B-Form number (if you know it)', inp('lkI', '', 'maxlength="20" inputmode="numeric"'))}
+  ${field('lkT', 'Note for the Chairman', '<textarea id="lkT" maxlength="300" rows="2"></textarea>')}
+  <p class="err" id="lkErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri" id="lkGo">Send</button></div></form>`, () => {
+  const fill = () => { const L2 = relList($('#lkK').value); $('#lkN').innerHTML = L2.map(x => opt(x.id, x.name)).join(''); $('#lkN').parentElement.classList.toggle('hidden', !L2.length); $('#lkNone').classList.toggle('hidden', !!L2.length); $('#lkGo').disabled = !L2.length; };
+  $('#lkK').addEventListener('change', fill); fill(); });
+FORM.linkReq = async () => {
+  const k = $('#lkK').value, rp = relList(k).find(x => x.id === $('#lkN').value), n = rp?.name || '', err = $('#lkErr');
+  if (!LINK_KIND[k]) return; if (!rp) return err.textContent = 'This account has not been released yet. Ask the Chairman to release it first.';
+  if ((S.myLinkReqs || []).some(x => x.status === 'pending' && x.kind === k)) return err.textContent = 'You already have this request waiting.';
+  try { await dbApi.set('linkRequests', newId('linkRequests'), { uid: uid(), name: S.me?.name || '', kind: k, who: n.slice(0, 80), personId: rp.id, idNo: $('#lkI').value.replace(/[^0-9-]/g, '').slice(0, 20), note: $('#lkT').value.trim().slice(0, 300), status: 'pending', at: now() });
+    if (S.owner?.uid) X.notify?.(S.owner.uid, '👪 An account link request', `${S.me?.name || ''}: ${LINK_KIND[k]} (${n}). See Account transfers.`, 'info');
+    closeDialog(); toast('Sent to the Chairman.'); render(); } catch (e) { err.textContent = friendly(e); }
+};
+// the Chairman's tab for all of this
+const normName = s => String(s || '').toLowerCase().replace(/[^a-z\u0600-\u06ff ]/g, ' ').replace(/\s+/g, ' ').trim();
+const candidatesFor = r => {
+  const n = normName(r.who), mine = S.persons.find(p => p.userUid === r.uid);
+  if (r.personId) { const p = S.persons.find(x => x.id === r.personId); if (p) { const why = linkBlock(r, p, mine); return [{ p, why, named: normName(r.kind === 'mother' ? mine?.motherName : r.kind === 'father' ? mine?.fatherHusbandName : '') === normName(p.fullName) && r.kind !== 'self', ok: !why }]; } }
+  const par = r.kind === 'father' ? normName(mine?.fatherHusbandName) : r.kind === 'mother' ? normName(mine?.motherName) : '';
+  return S.persons.filter(p => !p.deathDate && ((r.idNo && p.idNumber && p.idNumber.replace(/\D/g, '') === r.idNo.replace(/\D/g, '')) || (n && (normName(p.fullName) === n || normName(p.fullName).includes(n) || n.includes(normName(p.fullName)))))
+    && (r.kind === 'self' ? !p.userUid || p.userUid === r.uid : p.userUid !== r.uid)).slice(0, 5)
+    .map(p => { const why = linkBlock(r, p, mine); return { p, why, named: !!par && normName(p.fullName) === par, ok: !why }; });
+};
+// v9.5: a record is only separated or linked after the Chairman has released it; a child also has to be 18
+const linkBlock = (r, p, mine) => {
+  if (r.kind === 'self') { const a = L.ageOn(p.dob); if (a === '') return 'Add the date of birth to this record first.'; if (a < 18) return 'Under 18: the account can be separated only at 18.'; if (p.userUid !== r.uid && !p.released) return 'Release this record first (below, under "Turned 18").'; return ''; }
+  if (!mine || p.id === mine.id) return 'This member has no record of their own yet.';
+  if (p.userUid && !p.released) return 'Release this account first (below, under "Release an account").';
+  return '';
+};
+const careHousehold = u => S.households.find(h => h.ownerUid === u) || hhById(S.persons.find(p => p.userUid === u)?.householdId);
+VIEWS.transfers = () => {
+  if (!isAdmin()) return '<p class="mute">Only the Chairman manages account transfers.</p>';
+  const reqs = (S.linkReqs || []).slice().sort((a, b) => L.toMs(b.at) - L.toMs(a.at)), pend = reqs.filter(r => r.status === 'pending');
+  const own = S.persons.filter(p => p.userUid && !p.dependent && L.isAdultNow(p) && !p.deathDate && p.userUid !== S.owner?.uid);
+  const grown = S.persons.filter(p => p.isMember && !p.userUid && !p.deathDate && ['Son', 'Daughter'].includes(p.relation) && L.ageOn(p.dob) !== '' && L.ageOn(p.dob) >= 18);
+  const cared = S.persons.filter(p => p.dependent && p.handedOver);
+  const reqRow = r => { const cs = candidatesFor(r), mine = S.persons.find(p => p.userUid === r.uid);
+    return `<div class="card"><div class="row" style="justify-content:space-between"><b data-notr>${esc(r.name || userName(r.uid))}</b><span class="xs mute dt">${esc(fdt(r.at))}</span></div>
+      <div class="sm">${esc(LINK_KIND[r.kind] || '')}: <b data-notr>${esc(r.who || '')}</b>${r.idNo ? ` · <span class="num">${esc(r.idNo)}</span>` : ''}</div>${r.note ? `<div class="sm mute" data-notr>${esc(r.note)}</div>` : ''}
+      ${r.kind !== 'self' && !mine ? '<div class="sm bad">This member has no record of their own yet, so they cannot look after a parent.</div>' : ''}
+      ${cs.map(({ p, named, ok, why }) => `<div class="li"><div class="t"><b data-notr>${esc(p.fullName)}</b> <span class="xs mute">${esc(pcode(p))} · ${esc(hhById(p.householdId)?.name || '')}${p.userUid ? ' · <span>has own login</span>' : ''}</span>${named ? ` <span class="tag ok">${r.kind === 'mother' ? 'Named as mother in their record' : 'Named as father in their record'}</span>` : ''}${why ? `<div class="sm bad">${esc(why)}</div>` : ''}</div>${ok ? `<button class="sm pri" data-act="lkOk" data-r="${esc(r.id)}" data-p="${esc(p.id)}">Approve and link</button>` : ''}</div>`).join('') || '<p class="sm mute">No matching record found. Check the name, or decline with a note.</p>'}
+      <div class="row" style="margin-top:6px"><button class="sm danger" data-act="lkNo" data-r="${esc(r.id)}">Decline</button></div></div>`; };
+  return `<div class="head"><h2>Account transfers</h2></div>
+    <h3 style="margin:6px 0 8px">Requests ${pend.length ? `<span class="tag acc">${pend.length}</span>` : ''}</h3>${pend.map(reqRow).join('') || '<div class="card"><p class="mute sm" style="margin:0">No requests waiting.</p></div>'}
+    <h3 style="margin:18px 0 8px">Death cases: Shariah shares</h3><div class="card">${X.deathAdmin?.() || ''}
+      <p class="sm keep" style="margin:8px 0 0">1. Record the death with the certificate. 2. Two Trustees confirm. 3. Make the share table and show it to the heirs. 4. After ${30} days with no objection it divides by itself: heirs with their own fund get it in their personal fund, others in cash. Every heir gets the full receipt. Only the personal fund is divided; the common fund stays with the fund.</p></div>
+    <h3 style="margin:18px 0 8px">Looked after by a son or daughter</h3><div class="card">${cared.map(p => `<div class="li"><div class="t"><b data-notr>${esc(p.fullName)}</b> <span class="xs mute">${esc(hhById(p.householdId)?.name || '')} · ${rs(personalOf(p))}</span></div><button class="sm" data-act="handBack" data-p="${esc(p.id)}">↩️ Give back</button></div>`).join('') || '<p class="mute sm" style="margin:0">Nobody yet.</p>'}</div>
+    <h3 style="margin:18px 0 8px">Release an account</h3><div class="card">${own.map(p => `<div class="li"><div class="t"><b data-notr>${esc(p.fullName)}</b> <span class="xs mute">${esc(userName(p.userUid) || '')} · ${rs(personalOf(p))}</span>${p.released ? ' <span class="tag warn">Released: waiting for a son or daughter</span>' : ''}</div>${p.released ? `<button class="sm" data-act="lkUnrel" data-p="${esc(p.id)}">Undo</button>` : `<button class="sm" data-act="lkRel" data-p="${esc(p.id)}">Release</button>`}</div>`).join('') || '<p class="mute sm" style="margin:0">No adult with their own login.</p>'}</div>
+    <h3 style="margin:18px 0 8px">Turned 18: ready for their own account</h3><div class="card">${grown.map(p => `<div class="li"><div class="t"><b data-notr>${esc(p.fullName)}</b> <span class="xs mute">${L.ageOn(p.dob)} <span>years</span> · ${esc(hhById(p.householdId)?.name || '')} · ${rs(personalOf(p))}</span>${p.released ? ' <span class="tag warn">Released: waiting for their new account</span>' : ''}</div>${p.released ? `<button class="sm" data-act="lkUnrel" data-p="${esc(p.id)}">Undo</button>` : `<button class="sm" data-act="lkRel" data-p="${esc(p.id)}">Release from guardian</button>`}</div>`).join('') || '<p class="mute sm" style="margin:0">Nobody has turned 18 without an account.</p>'}</div>
+    ${reqs.filter(r => r.status !== 'pending').length ? `<h3 style="margin:18px 0 8px">Decided</h3><div class="card">${reqs.filter(r => r.status !== 'pending').slice(0, 10).map(r => `<div class="li"><div class="t"><b data-notr>${esc(r.name || '')}</b> <span class="xs mute">${esc(LINK_KIND[r.kind] || '')}: <span data-notr>${esc(r.who || '')}</span></span></div><span class="tag ${r.status === 'done' ? 'ok' : 'bad'}">${r.status === 'done' ? 'Linked' : 'Declined'}</span></div>`).join('')}</div>` : ''}`;
+};
+ACT.lkRel = async t => { try { await dbApi.update('persons', t.dataset.p, { released: { at: Date.now(), by: uid() }, updatedAt: now() }); toast('Released.'); } catch (e) { toast(friendly(e)); } };
+ACT.lkUnrel = async t => { try { await dbApi.update('persons', t.dataset.p, { released: null, updatedAt: now() }); toast('Release undone.'); } catch (e) { toast(friendly(e)); } };
+ACT.lkNo = async t => { const r = (S.linkReqs || []).find(x => x.id === t.dataset.r); if (!r) return; const why = window.prompt('A short reason for the member (optional)', '') ?? null; if (why === null) return;
+  try { await dbApi.update('linkRequests', r.id, { status: 'declined', reply: why.slice(0, 200), decidedAt: now(), decidedBy: uid() }); X.notify?.(r.uid, 'Your account link request', why || 'The Chairman could not approve it. You can ask again with the right name.', 'info'); toast('Declined.'); } catch (e) { toast(friendly(e)); } };
+ACT.lkOk = async t => {
+  const r = (S.linkReqs || []).find(x => x.id === t.dataset.r), p = S.persons.find(x => x.id === t.dataset.p); if (!r || !p) return;
+  try {
+    const why = linkBlock(r, p, S.persons.find(x => x.userUid === r.uid)); if (why) return toast(why);
+    if (r.kind === 'self') {
+      if (S.persons.some(x => x.userUid === r.uid && x.id !== p.id)) return toast('This account is already linked to another record. Unlink it in Users first.');
+      if (!window.confirm(`Link ${p.fullName}'s record, personal fund (${rs(personalOf(p))}) and history to ${r.name}'s account?`)) return;
+      await dbApi.update('persons', p.id, { userUid: r.uid, dependent: false, released: null, linkedAt: Date.now(), updatedAt: now(), updatedBy: uid() });
+    } else {
+      const h = careHousehold(r.uid); if (!h) return toast('This member has no household yet. Ask them to create their family record first.');
+      if (!window.confirm(`${r.name} will look after ${p.fullName}'s fund (${rs(personalOf(p))}) in ${h.name || 'their household'}. Their own login is set aside and can be given back. Continue?`)) return;
+      await dbApi.update('persons', p.id, { householdId: h.id, ownerUid: h.ownerUid || r.uid, relation: r.kind === 'mother' ? 'Mother' : 'Father', dependent: true, released: null, userUid: '',
+        handedOver: { fromHh: p.householdId, fromRel: p.relation || '', fromOwner: p.ownerUid || '', releasedUid: p.userUid || '', at: Date.now(), by: uid(), req: r.id }, updatedAt: now(), updatedBy: uid() });
+      if (p.userUid) X.notify?.(p.userUid, '👪 Your account is looked after by your family', `${r.name} now looks after your record and personal fund. Nothing is lost: your savings and receipts stay yours.`, 'info');
+    }
+    await dbApi.update('linkRequests', r.id, { status: 'done', personId: p.id, decidedAt: now(), decidedBy: uid() });
+    X.notify?.(r.uid, '👪 Account linked', r.kind === 'self' ? `Your own record is now yours: ${p.fullName}. Your personal fund and receipts are under Money.` : `You now look after ${p.fullName}'s fund. It shows in My family and under Money.`, 'info');
+    toast('Approved and linked. The fund records move in a moment.');
+  } catch (e) { toast(friendly(e)); }
+};
+// v9.4: an elder who ran their own account is put in a son's or daughter's care (Dependent). Their personal fund, receipts
+// and history stay theirs; only who looks after it changes, and the fund records follow by themselves. It can be reversed.
+ACT.handOver = t => {
+  const p = S.persons.find(x => x.id === t.dataset.p); if (!p || !isAdmin()) return;
+  const others = S.households.filter(h => h.id !== p.householdId).sort((a, b) => (a.name || '') < (b.name || '') ? -1 : 1);
+  openDialog(`<form data-form="handOver" data-p="${esc(p.id)}" class="dlg" style="padding:0"><div class="dh"><h3>Hand over to a son or daughter</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+    <p class="sm" style="margin-top:0"><b>${esc(p.fullName)}</b>: <span>personal fund</span> <b>${rs(personalOf(p))}</b></p>
+    ${field('hoH', 'Household that will look after them', `<select id="hoH">${opt('', '— choose —')}${others.map(h => opt(h.id, h.name || h.id)).join('')}</select>`)}
+    ${field('hoR', 'Their relation in that household', `<select id="hoR">${['Father', 'Mother', 'Father-in-law', 'Mother-in-law', 'Other'].map(r => opt(r, r, p.gender === 'Female' ? 'Mother' : 'Father')).join('')}</select>`)}
+    <p class="err" id="hoErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Hand over</button></div></form>`);
+};
+FORM.handOver = async f => {
+  const p = S.persons.find(x => x.id === f.dataset.p), h = hhById($('#hoH').value), err = $('#hoErr');
+  if (!p || !isAdmin()) return; if (!h) return err.textContent = 'Choose the household.';
+  try {
+    await dbApi.update('persons', p.id, { householdId: h.id, ownerUid: h.ownerUid || p.ownerUid, relation: $('#hoR').value, dependent: true, handedOver: { fromHh: p.householdId, fromRel: p.relation || '', fromOwner: p.ownerUid || '', at: Date.now(), by: uid() }, updatedAt: now(), updatedBy: uid() });
+    const o = h.ownerUid; if (o) X.notify?.(o, '👪 A family elder is now in your care', `${p.fullName}'s record and personal fund (${rs(personalOf(p))}) are now looked after by you. Their dues and receipts show in your family.`, 'info');
+    if (p.userUid && p.userUid !== o) X.notify?.(p.userUid, '👪 Your account is looked after by your family', `${h.name || ''} now looks after your record and personal fund. Nothing is lost: your savings and receipts stay yours.`, 'info');
+    closeDialog(); toast('Handed over. The fund records move to the new household in a moment.');
+  } catch (e) { err.textContent = friendly(e); }
+};
+ACT.handBack = async t => {
+  const p = S.persons.find(x => x.id === t.dataset.p); if (!p || !isAdmin() || !p.handedOver) return;
+  const back = hhById(p.handedOver.fromHh), rel = p.handedOver.fromRel || 'Head';
+  if (back && rel === 'Head' && S.persons.some(x => x.householdId === back.id && x.relation === 'Head' && !x.deathDate && x.id !== p.id)) return toast(`${back.name} has another Head now. Open the record and choose the relation there.`);
+  if (!window.confirm(`Give ${p.fullName} back their own account${back ? ' in ' + (back.name || '') : ''}?`)) return;
+  try {
+    await dbApi.update('persons', p.id, { dependent: false, ...(p.handedOver.releasedUid ? { userUid: p.handedOver.releasedUid } : {}), ...(back ? { householdId: back.id, relation: rel, ownerUid: back.ownerUid || p.handedOver.fromOwner || p.ownerUid } : {}), handedOver: null, updatedAt: now(), updatedBy: uid() });
+    closeDialog(); toast('Done. The fund records move back in a moment.');
+  } catch (e) { toast(friendly(e)); }
+};
 function personForm(p, hid, asHead, pre) {
   const isNew = !p; const admin = isAdmin();
   p = p || { ...(pre || {}), relation: asHead ? 'Head' : '', fullName: asHead ? S.me.name : '', idType: 'CNIC', idNumber: asHead ? S.me.cnic : '', phone: asHead ? S.me.phone : '', maritalStatus: asHead ? (S.me.maritalStatus || 'Single') : 'Single', status: asHead ? (S.me.occStatus || '') : '', occupation: asHead ? (S.me.designation || '') : '', registeredOn: today() };
@@ -612,7 +784,8 @@ function personForm(p, hid, asHead, pre) {
    ${field('psDob', 'Date of birth *', dateSel('psDob', p.dob))}
    ${field('psIdType', 'ID document', `<select id="psIdType">${['CNIC', 'B-Form', 'None'].map(g => opt(g, g === 'None' ? 'Not issued yet' : g + ' number', p.idType || 'CNIC')).join('')}</select>`)}
    ${field('psId', 'CNIC / B-Form number', inp('psId', p.idNumber, 'inputmode="numeric" placeholder="xxxxx-xxxxxxx-x" data-cnic'))}
-   ${field('psFather', 'Father / husband name', inp('psFather', p.fatherHusbandName))}
+   ${field('psFather', "Father's name *", inp('psFather', p.fatherHusbandName))}
+   ${field('psMother', "Mother's name *", inp('psMother', p.motherName))}
    ${field('psMarital', 'Marital status', `<select id="psMarital">${L.MARITAL.map(m => opt(m, MAR_LABEL[m] || m, p.maritalStatus || 'Single')).join('')}</select>`)}
    ${field('psMarried', 'Date of marriage', inp('psMarried', p.marriedOn, 'type="date"'))}
    ${field('psSpouse', 'Spouse name', inp('psSpouse', p.spouseName))}
@@ -631,6 +804,7 @@ function personForm(p, hid, asHead, pre) {
       <div class="fs ms-dep" style="margin-top:8px">${field('psSince', 'Member since (the first month they pay for)', inp('psSince', p.memberSince || today(), 'type="date"'))}</div>
       ${showLink ? `<div class="fs" style="margin-top:8px">${field('psLink', 'Their own login (only for an adult who has signed up in the app)', `<select id="psLink">${opt('', '— none —', p.userUid || '')}${linkable.map(u => opt(u.uid, `${u.name} (${u.userId})`, p.userUid || '')).join('')}</select>`)}<p class="xs mute" style="margin:4px 0 0">Choosing their login gives them this record and its personal fund. Nothing is moved: the money already belongs to this person.</p></div>`
         : `<input type="hidden" id="psLink" value=""><p class="xs mute" style="margin:8px 0 0">Under 18: the family head looks after this record. At 18 they can sign up in the app; then choose their login here and the record and personal fund become theirs.</p>`}
+      ${isNew ? '' : !p.dependent && L.isAdultNow(p) ? `<div class="row" style="margin-top:8px"><button type="button" class="sm" data-act="handOver" data-p="${esc(p.id)}">👪 Hand over to a son or daughter</button></div>` : p.dependent && p.handedOver ? `<div class="row" style="margin-top:8px"><span class="sm">👪 <span>Looked after by</span> <b>${esc(hhById(p.householdId)?.name || '')}</b></span><button type="button" class="sm" data-act="handBack" data-p="${esc(p.id)}">↩️ Give back their own account</button></div>` : ''}
       ${isNew ? '' : `<div class="fs" style="margin-top:8px">${field('psHH', 'Household that looks after this person', `<select id="psHH">${S.households.map(x => opt(x.id, x.name || x.id, p.householdId)).join('')}</select>`)}<p class="xs mute" style="margin:4px 0 0">To put an elder in a son's or daughter's care: choose that household, set their relation (for example Father), tick Dependent and choose "— none —" as their login. Their personal fund stays theirs (for help and for mirath); only who looks after it changes.</p></div>`}</div>`; })() : ''}
    ${admin ? `<label class="chk"><input type="checkbox" id="psVer"${p.verified || isNew ? ' checked' : ''}> Record verified by admin</label>` : '<p class="sm mute" style="margin:0">After you save, the Chairman will verify these details.</p>'}
    <div class="info hidden" id="psInfo"></div>
@@ -661,11 +835,12 @@ async function savePerson(form) {
   const idType = $('#psIdType').value, idNumber = idType === 'None' ? '' : L.formatCnic($('#psId').value);
   const d = {
     fullName: $('#psName').value.trim(), relation: $('#psRel').value, gender: $('#psGender').value, dob: $('#psDob').value,
-    idType, idNumber, fatherHusbandName: $('#psFather').value.trim(), maritalStatus: $('#psMarital').value, marriedOn: $('#psMarried').value,
+    idType, idNumber, fatherHusbandName: $('#psFather').value.trim(), motherName: $('#psMother').value.trim(), maritalStatus: $('#psMarital').value, marriedOn: $('#psMarried').value,
     spouseName: $('#psSpouse').value.trim(), phone: $('#psPhone').value.trim(), status: $('#psStatus').value, dependent: $('#psDep').checked, occupation: $('#psEdu').value.trim(), deathDate: $('#psDeath').value, notes: $('#psNotes').value.trim(),
   };
   // v9.3: nothing is saved until every required field is filled; the missing ones are marked
-  if (markMissing([['psName', 'Full name'], ['psRel', 'Relation'], ['psGender', 'Gender'], ['psDob', 'Date of birth'], ['psStatus', 'Status']], err)) return;
+  if (markMissing([['psName', 'Full name'], ['psRel', 'Relation'], ['psGender', 'Gender'], ['psDob', 'Date of birth'], ['psFather', "Father's name"], ['psMother', "Mother's name"], ['psStatus', 'Status']], err)) return;
+  if (idType !== 'None' && !/^\d{5}-\d{7}-\d$/.test(idNumber)) { $('#psId').classList.add('miss'); $('#psId').focus(); return err.textContent = 'Write the CNIC / B-Form number as xxxxx-xxxxxxx-x, or choose "Not issued yet".'; }
   if (d.idType !== 'None' && !idNumber && markMissing([['psId', idType + ' number']], err)) return;
   if (!d.status && L.isAdultNow({ dob: d.dob })) return err.textContent = 'Please choose the status (it decides the monthly amount).';
   if (d.dob && !L.parseISO(d.dob)) return err.textContent = 'Please write the date of birth as day/month/year, for example 15/04/2012.';
@@ -751,6 +926,8 @@ function receiptLines(e) {
   if (e.type === 'help' && e.outside) { L2.push(['Paid to', e.outsiderName || e.personName || '']); L2.push(['Outside the family', 'Yes']); L2.push(['Occasion', OCC[e.occasion] || '']); }
   else if (e.type === 'help' || e.type === 'persWithdraw') { const p = personById(e.personId), h = hhById(e.householdId); L2.push([e.forPersonId && e.forPersonId !== e.personId ? 'From the personal fund of' : 'Paid to', p ? p.fullName : (e.personName || '')]); if (e.forPersonId && e.forPersonId !== e.personId) L2.push(['Paid for', e.forPersonName || personById(e.forPersonId)?.fullName || '']); if (h) L2.push(['Household', h.name]); L2.push(['Occasion', OCC[e.occasion] || '']); }
   else if (t.person) { L2.push(['Member', personById(e.personId)?.fullName || e.personName || '']); }
+  { const rq = e.requestId ? S.requests.find(x => x.id === e.requestId) : null, av = e.agreeV || rq?.agree?.v, at = e.agreeAt || (rq?.agree?.at ? L.toMs(rq.agree.at) : 0); if (av) L2.push(['Terms and Conditions', `Agreed to version ${av}${at ? ' on ' + fdate(new Date(at).toISOString().slice(0, 10)) : ''}`]); }
+  if (e.payFee) { L2.push(['Payout (gross)', rs(e.amount)]); L2.push(['Transfer charge, taken from the payout', rs(e.payFee)]); L2.push(['Paid to the member (net)', rs(e.amount - e.payFee)]); }
   if ((e.forMonths || []).length) L2.push(['Months', e.forMonths.length > 3 ? `${L.fmtMonth(e.forMonths[0])} – ${L.fmtMonth(e.forMonths[e.forMonths.length - 1])} (${e.forMonths.length})` : e.forMonths.map(L.fmtMonth).join(', ')]);
   if (e.type === 'monthly') { L2.push(['To common fund', rs(e.common)]); L2.push(['To personal fund', rs(e.personal)]); }
   if (e.fundId) { const f = S.funds.find(x => x.id === e.fundId); if (f) L2.push(['Special fund', f.title]); }
@@ -791,6 +968,8 @@ async function receiptPng(e) {
 
 /* ================= admin: dashboard ================= */
 function fund() { const c = cfg(); return { c, st: L.fundState(c, S.entries) }; }
+ACT.viewAs = t => setViewAs(t.dataset.k || null);
+const viewAsCard = () => realChair() && !S.viewAs ? `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3 style="margin:0">👁 See the app as</h3><div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(VIEW_AS).map(([k, l]) => `<button class="sm" data-act="viewAs" data-k="${k}">${esc(l)}</button>`).join('')}</div></div><p class="xs mute keep" style="margin:6px 0 0">A preview of each role's screens. Nothing you do there is saved.</p></div>` : '';
 VIEWS.dashboard = () => {
   const { c, st } = fund();
   const pendU = S.users.filter(u => u.status === 'pending'), pendR = S.requests.filter(r => r.status === 'pending'), pendP = S.payments.filter(p => p.status === 'pending'), unv = S.persons.filter(p => !p.verified);
@@ -809,7 +988,7 @@ VIEWS.dashboard = () => {
     ['#payments', '', '💳', 'Verify payments', pendP.length ? pendP.length + ' waiting' : 'Nothing waiting'],
     ['#allrequests', '', '🤝', 'Withdrawals', pendR.length ? pendR.length + ' waiting' : 'Nothing waiting']
   ];
-  return `<div class="hero"><div><div class="hx">Assalam-o-Alaikum, ${esc((S.me?.name || '').split(' ')[0])}</div><div class="hs">${esc(L.fmtDT(Date.now(), { noZone: true }))}</div></div><div class="hv"><span>Common fund</span><b class="num">${rs(st.total)}</b></div></div>${X.trusteeCard?.(true) || ''}${X.cakeCard?.() || ''}
+  return `${X.xlsCard?.() || ''}<div class="hero"><div><div class="hx">Assalam-o-Alaikum, ${esc((S.me?.name || '').split(' ')[0])}</div><div class="hs">${esc(L.fmtDT(Date.now(), { noZone: true }))}</div></div><div class="hv"><span>Common fund</span><b class="num">${rs(st.total)}</b></div></div>${viewAsCard()}${realChair() && !S.viewAs && !S.launch?.cleared ? `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">🧪 Test data</h3><button class="sm" data-act="testData">${X.testOn?.() ? 'Clear the test data' : 'Load or clear test data'}</button></div></div>` : ''}${L.collecting(c) ? `<div class="banner"><b>Collection year.</b> <span>${esc(L.collectMsg(c))}</span></div>` : ''}${X.trusteeCard?.(true) || ''}${X.deathCard?.() || ''}${X.cakeCard?.() || ''}
   <div class="qa">${qa.map(([href, act, ic, t, sub]) => {
     const inner = `<span class="qi" aria-hidden="true">${ic}</span><span class="qt"><b>${t}</b><small>${sub}</small></span>`;
     return href ? `<a class="qc" href="${href}">${inner}</a>` : `<button type="button" class="qc" data-act="${act}">${inner}</button>`;
@@ -903,7 +1082,7 @@ function entryFields() {
     } else info = 'Choose the member.';
   } else if (type === 'registration') {
     if (p) { info = p.isMember ? `<span class="bad">Already a member since ${esc(fdate(p.memberSince))}.</span>` : `Registration fee ${rs(L.regFeeFor(c, p))}. The person becomes a fund member from the date of this entry.`; if (!$('#enAmt').dataset.mine) $('#enAmt').value = L.regFeeFor(c, p) || ''; } else info = 'Choose the person.';
-  } else if (type === 'founderFee') { info = `Trustee fee ${rs(c.founderFee)}. The user becomes a Trustee for life.`; if (!$('#enAmt').dataset.mine) $('#enAmt').value = c.founderFee; }
+  } else if (type === 'founderFee') { info = `Trustee fee ${rs(c.founderFee)}. The user becomes a Trustee.`; if (!$('#enAmt').dataset.mine) $('#enAmt').value = c.founderFee; }
   else if (type === 'votingFee') { info = `Yearly gift to the common fund. ${rs(c.advisorYearly)} in a year: ${L.ADVISOR_TITLE.en}. ${rs(c.votingFee)} in a year: ${L.VOTER_TITLE.en}. The title comes by itself.`; if (!$('#enAmt').dataset.mine) $('#enAmt').value = c.votingFee; }
   else if (type === 'poolDonation' || type === 'poolPayout') { const f = S.funds.find(x => x.id === $('#enFund').value); if (f) { const b = L.specialBalance(S.entries, f.id); info = `${esc(f.title)}: collected ${rs(b.collected)} · paid out ${rs(b.paidOut)} · balance ${rs(b.balance)}`; } else info = 'Choose the special fund.'; }
   else if (type === 'reserveTransfer') { info = `Reserve ${rs(st.reserve)}. Only in a serious emergency, with all Trustees' approval.`; $('#enOvW').classList.remove('hidden'); }
@@ -926,6 +1105,7 @@ async function saveEntry(form, btn) {
   if (t.occ) { data.occasion = $('#enOcc').value; if (!data.occasion) return err.textContent = 'Choose the occasion.'; }
   if (t.fund) { data.fundId = $('#enFund').value; if (!data.fundId) return err.textContent = 'Choose the special fund.'; }
   if (type === 'help') {
+    if (L.collecting(c) && data.occasion !== 'death') return err.textContent = L.collectMsg(c);
     const r = L.eligibility(c, st, p, data.occasion, 0, S.entries);
     if (amount > st.pool) return err.textContent = `The Help Pool has only ${rs(st.pool)}.`;
     if (!ov && (!r.ok || amount > r.max)) return err.textContent = r.ok ? `The maximum is ${rs(r.max)}. Tick the special approval box to go above it.` : `${r.reason} Tick the special approval box only if all Trustees agreed.`;
@@ -963,8 +1143,8 @@ async function saveEntry(form, btn) {
 /* ================= admin: requests ================= */
 VIEWS.allrequests = () => {
   const order = { pending: 0, paid: 1, rejected: 2, cancelled: 3 };
-  const list = S.requests.slice().sort((a, b) => (order[a.status] - order[b.status]) || ((b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
-  return `<div class="head"><h2>Withdrawals</h2><button class="pri" data-act="newRequest">+ New withdrawal for a family member</button></div><p class="mute sm" style="margin-top:0">🤖 For every request the system checks the fund and suggests an amount. You decide (and the voters, above the voting limit).</p><div class="card">${list.map(r => requestRow(r, true)).join('') || '<p class="mute">No withdrawals yet.</p>'}</div>`;
+  const list = S.requests.filter(r => !X.fileFilter || X.fileFilter(r)).sort((a, b) => (order[a.status] - order[b.status]) || ((b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
+  return `<div class="head"><h2>Withdrawals</h2><button class="pri" data-act="newRequest">+ New withdrawal for a family member</button></div>${X.folderBar?.() || ''}<div class="card">${list.map(r => requestRow(r, true)).join('') || '<p class="mute">No withdrawals yet.</p>'}</div>`;
 };
 function reviewRequest(id) {
   const r = S.requests.find(x => x.id === id); if (!r) return;
@@ -1086,9 +1266,9 @@ function openUser(id) {
    ${field('uRole', 'Role', `<select id="uRole">${opt('member', 'Member', u.role)}${opt('admin', 'Admin (full control)', u.role)}</select>`)}
    ${field('uLink', 'This user\'s own family record', `<select id="uLink">${opt('', '— none —', mine?.id || '')}${S.persons.filter(p => !p.userUid || p.userUid === u.uid).sort((a, b) => a.fullName < b.fullName ? -1 : 1).map(p => opt(p.id, `${p.fullName} ${pcode(p)}${p.idNumber ? ' · ' + p.idNumber : ''}`, mine?.id || '')).join('')}</select>`)}</div>
    ${sugg ? `<div class="info">Same CNIC as <b>${esc(sugg.fullName)}</b> ${pcode(sugg)}. <button type="button" data-act="pickLink" data-p="${esc(sugg.id)}">Link to this record</button></div>` : ''}
-   <label class="chk"><input type="checkbox" id="uFounder"${u.founder ? ' checked' : ''}> Trustee for life (sees the fund, votes always)</label>
+   <label class="chk"><input type="checkbox" id="uFounder"${u.founder ? ' checked' : ''}> Founder Trustee (sees the fund, votes always)</label>
    <label class="chk"><input type="checkbox" id="uVer"${u.verifier ? ' checked' : ''}> 🔎 Verification Officer (checks each case's documents and amount before it is put up)</label>
-   ${field('uTitle', 'Title by yearly gift', `<select id="uTitle">${opt('auto', 'Automatic, by gifts to the common fund' + (u.title ? ' (now: ' + (u.title === 'council' ? L.VOTER_TITLE.en : L.ADVISOR_TITLE.en) + ')' : ''), u.titleSet || 'auto')}${opt('council', L.VOTER_TITLE.en + ' (set by the Chairman)', u.titleSet)}${opt('advisor', L.ADVISOR_TITLE.en + ' (set by the Chairman)', u.titleSet)}${opt('none', 'No title (set by the Chairman)', u.titleSet)}</select>`)}
+   ${field('uTitle', 'Title by yearly gift', `<select id="uTitle">${opt('auto', 'Automatic, by gifts to the common fund' + (u.title ? ' (now: ' + (u.title === 'council' ? L.VOTER_TITLE.en : L.ADVISOR_TITLE.en) + ')' : ''), u.titleSet || 'auto')}${opt('council', L.VOTER_TITLE.en + ' (set by the Chairman)', u.titleSet === 'advisor' ? 'council' : u.titleSet)}${opt('none', 'No title (set by the Chairman)', u.titleSet)}</select>`)}
    <p class="sm mute" style="margin:0">Titles come by themselves from gifts to the common fund. Use these only to correct a record; the app updates the title within a few seconds.</p>
    <p class="err" id="uErr"></p><div class="row"><button type="button" data-act="close">Cancel</button>${u.status === 'pending' ? `<button type="button" data-act="startVote" data-u="${esc(u.uid)}">Put to a vote</button>` : ''}<button class="pri">Save</button></div></form>`);
 }
@@ -1096,6 +1276,7 @@ async function saveUser(form) {
   const id = form.dataset.u, err = $('#uErr'), u = S.users.find(x => x.uid === id);
   if (id === uid() && $('#uRole').value !== 'admin' && !superAdmin()) { if (!confirmLocal('You are removing your own admin role.')) return; }
   const founder = $('#uFounder').checked, titleSet = $('#uTitle').value;
+  if (S.me?.acting && !superAdmin()) return toast('An acting Chairman cannot change roles or titles. The Chairman does this when he is back.');
   const ops = [{ op: 'update', coll: 'users', id, data: { status: $('#uStatus').value, role: $('#uRole').value, founder, titleSet, verifier: !!$('#uVer')?.checked, ...(founder ? { voting: true } : {}), memberType: founder ? 'founder' : 'member', updatedAt: now() } }];
   const want = $('#uLink').value, cur = S.persons.find(p => p.userUid === id);
   if ((cur?.id || '') !== want) {
@@ -1192,13 +1373,13 @@ VIEWS.settings = () => {
    ${field('sRF', 'Registration fee, adult (Rs)', inp('sRF', c.regFee, 'type="number"'))}${field('sRFC', 'Registration fee, under 18 (Rs)', inp('sRFC', c.regFeeChild, 'type="number"'))}
    ${field('sCP', 'Share of each monthly payment that goes to the common fund (%)', inp('sCP', Math.round(c.commonPct * 100), 'type="number"'))}${field('sDD', 'Dues must be paid by day of the month', inp('sDD', c.dueDay, 'type="number" min="1" max="28"'))}
    ${field('sFF', 'Trustee amount: given to the common fund within the offer window, or as a Trustee fee (Rs)', inp('sFF', c.founderFee, 'type="number"'))}${field('sBD', 'Announce donations of at least (Rs)', inp('sBD', c.bigDonation, 'type="number"'))}
-   ${field('sMO', 'Members with more overdue months than this cannot get help', inp('sMO', c.maxOverdueMonths, 'type="number"'))}</div>
+   ${field('sHStreak', 'Account health: points back for every 12 months on time', inp('sHStreak', c.healthStreakPts ?? 5, 'type="number" min="0" max="50"'))}${field('sHLate', 'Account health: points off for each late month', inp('sHLate', c.healthLatePts ?? 5, 'type="number" min="0" max="50"'))}${field('sHDon', 'Account health: Rs given to the common fund for 5 points back', inp('sHDon', c.healthDonStep ?? 500, 'type="number" min="100"'))}${field('sACut', 'Each month of unpaid dues lowers the help limit by (%)', inp('sACut', Math.round((c.arrearsCutPct ?? 0.2) * 100), 'type="number" min="0" max="100"'))}${field('sAFloor', 'The limit always stays above a non-member\'s by (%)', inp('sAFloor', Math.round((c.arrearsFloorPlus ?? 0.1) * 100), 'type="number" min="0" max="100"'))}</div>
    <p class="sm mute" style="margin:10px 0 4px">Pay the reduced monthly amount if the person's status is:</p><div class="row">${Object.entries(STATUSES).filter(([k]) => k !== 'child').map(([k, v]) => `<label class="chk" style="margin-right:12px"><input type="checkbox" data-red="${k}"${c.reducedStatuses.includes(k) ? ' checked' : ''}> ${esc(v)}</label>`).join('')}</div><p class="sm mute" style="margin:4px 0 0">Anyone under 18 always pays the reduced amount.</p>
    <h3 style="margin:20px 0 8px">How the common fund is used</h3><div class="fs">
    ${field('sYI', 'Yearly limit: share of the year\'s new money (%)', inp('sYI', Math.round((c.yearIncomePct ?? 0.6) * 100), 'type="number" min="0" max="100"'))}${field('sSV', 'Yearly limit: share of earlier savings (%)', inp('sSV', Math.round((c.savingsPct ?? 0.05) * 100), 'type="number" min="0" max="50"'))}
    ${field('sHM', 'Marriage head (parts of the yearly limit)', inp('sHM', Math.round((c.headPct?.marriage ?? 0.15) * 100), 'type="number" min="0" max="100"'))}${field('sHD', 'Medical head (parts)', inp('sHD', Math.round((c.headPct?.medical ?? 0.25) * 100), 'type="number" min="0" max="100"'))}
    ${field('sHO', 'Others head: death, help outside, expenses (parts)', inp('sHO', Math.round((c.headPct?.other ?? 0.20) * 100), 'type="number" min="0" max="100"'))}${field('sRes', 'Reserve: share of every gift to the common fund, never spent (%)', inp('sRes', Math.round((c.reservePct ?? 0.4) * 100), 'type="number" min="40" max="90"'))}
-   ${field('sRoll', 'Unspent money moved to the Reserve at the year\'s end (%)', inp('sRoll', Math.round((c.rolloverPct ?? 0.5) * 100), 'type="number" min="0" max="100"'))}${field('sBud', 'Yearly help budget (% of Help Pool)', inp('sBud', Math.round(c.budgetPct * 100), 'type="number"'))}
+   ${field('sRoll', 'Unspent money moved to the Reserve at the year\'s end (%)', inp('sRoll', Math.round((c.rolloverPct ?? 0.6) * 100), 'type="number" min="0" max="100"'))}${field('sCarry', 'Unspent money added to next year\'s limit (%)', inp('sCarry', Math.round((c.carryPct ?? 0.4) * 100), 'type="number" min="0" max="100"'))}${field('sOvMax', 'Medical emergency override: most of a person\'s savings that can be used (%)', inp('sOvMax', Math.round((c.overrideMaxPct ?? 0.5) * 100), 'type="number" min="0" max="100"'))}${field('sActD', 'Acting Chairman: days the Chairman is away before the senior Trustee takes over', inp('sActD', c.actingDays ?? 15, 'type="number" min="3" max="90"'))}${field('sAway', 'I am away until (the senior Trustee acts until then)', inp('sAway', S.owner?.awayUntil > Date.now() ? new Date(S.owner.awayUntil).toISOString().slice(0, 10) : '', 'type="date"'))}${field('sDual', 'Payouts above this need a Trustee\'s second approval (Rs)', inp('sDual', c.dualAbove ?? 50000, 'type="number" min="0"'))}${field('sEmgObj', 'Emergency: hours a child has to object before their share is used', inp('sEmgObj', c.emgObjHours ?? 24, 'type="number" min="1" max="168"'))}${field('sHelpFrom', 'Common fund help (other than death) starts on', inp('sHelpFrom', L.helpFrom(c), 'type="date"'))}${[['raast', 'Raast'], ['jazzcash', 'JazzCash'], ['easypaisa', 'Easypaisa'], ['cash', 'Cash withdrawal'], ['ibftFree', 'Bank IBFT: free up to'], ['ibftPct', 'Bank IBFT: % above that'], ['ibftCap', 'Bank IBFT: at most']].map(([k, l]) => field('sPf_' + k, `Payout charge: ${l} (Rs${k === 'ibftPct' ? ', %' : ''})`, inp('sPf_' + k, ({ ...L.PAYOUT_FEE, ...(c.payoutFee || {}) })[k], 'type="number" min="0" step="any"'))).join('')}${['jazzcash', 'easypaisa', 'bank', 'cash'].map(k => field('sTx_' + k, `Transaction fee: ${({ jazzcash: 'JazzCash', easypaisa: 'Easypaisa', bank: 'Bank', cash: 'Cash' })[k]} (Rs)`, inp('sTx_' + k, L.txFeeFor(c, k), 'type="number" min="0" max="1000"'))).join('')}${field('sBud', 'Yearly help budget (% of Help Pool)', inp('sBud', Math.round(c.budgetPct * 100), 'type="number"'))}
    ${field('sMax', 'Help per household per year (times)', inp('sMax', c.maxHelpsPerHousehold, 'type="number"'))}${field('sNM', 'Family who are not fund members get this share of the limits (%)', inp('sNM', Math.round(c.nonMemberFactor * 100), 'type="number"'))}
    ${field('sInfl', 'Yearly rise of help limits, default (%)', inp('sInfl', +(c.defaultInflation * 100).toFixed(2), 'type="number" step="0.1"'))}
    ${field('sOR', 'Opening Reserve (money already held)', inp('sOR', c.openingReserve, 'type="number"'))}${field('sOP', 'Opening Help Pool', inp('sOP', c.openingPool, 'type="number"'))}</div>
@@ -1214,28 +1395,27 @@ VIEWS.settings = () => {
    ${field('sProt', 'Protected part of the Help Pool, only for death and serious medical help (%)', inp('sProt', Math.round((c.protectPct ?? 0.2) * 100), 'type="number" min="0" max="90"'))}
    ${field('sCaseMax', 'Most one case can take from the Help Pool (%), even with the Chairman\'s approval', inp('sCaseMax', Math.round((c.caseMaxPct ?? 0.2) * 100), 'type="number" min="5" max="50"'))}
    ${field('sEmRate', 'Expected help cases a year for each 100 members (for the risk warning)', inp('sEmRate', Math.round((c.emergencyRate ?? 0.06) * 100), 'type="number" min="1" max="50"'))}
-   <label class="chk"><input type="checkbox" id="sVA"${c.voteAll !== false ? ' checked' : ''}> Trustees and Council Members vote first on every support that uses the common fund (only on the common fund part)</label>
+   <label class="chk"><input type="checkbox" id="sVA"${c.voteAll !== false ? ' checked' : ''}> Trustees and Advisors vote first on every support that uses the common fund (only on the common fund part)</label>
    ${field('sVote', 'If the box above is off: only common fund support above this amount goes to the voters (Rs)', inp('sVote', c.voteAbove, 'type="number" min="0"'))}
    ${field('sOut', 'Help for someone outside the family: warn above (Rs, 0 = no warning)', inp('sOut', c.outsideMax, 'type="number" min="0"'))}
    ${field('sGoal', '100-year target: the common fund should reach (Rs, today\'s value)', inp('sGoal', c.goal, 'type="number" min="0"'))}
    ${field('sGoalY', '... within this many years of the start', inp('sGoalY', c.goalYears, 'type="number" min="1" max="100"'))}</div>
    <h3 style="margin:20px 0 8px">Titles: the chain of command</h3>
-   <p class="sm mute" style="margin-top:0">Chairman (custodian of the fund, final approval and veto) › Trustees (for life) › Council Members (vote) › Advisors (opinion) › Members. Council Member and Advisor come by themselves from what a person gave to the common fund this year or last year, whichever is higher.</p><div class="fs">
+   <p class="sm mute" style="margin-top:0">Chairman (custodian of the fund, final approval and veto) › Trustees (founders) › Advisors (remarks and vote) › Members. The Advisor title comes by itself from what a person gave to the common fund this year or last year, whichever is higher.</p><div class="fs">
    <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sCYon"${c.councilYearlyOn !== false ? ' checked' : ''}> Titles by yearly gift are on</label></div>
-   ${field('sVF', 'Council Member: gives to the common fund in a year (Rs)', inp('sVF', c.votingFee, 'type="number" min="0"'))}
-   ${field('sAY', 'Advisor: gives to the common fund in a year (Rs)', inp('sAY', c.advisorYearly, 'type="number" min="0"'))}
-   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sAV"${c.advisorsVote ? ' checked' : ''}> Advisors vote too (off: they give opinions only)</label></div><div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sCV"${c.councilVotes ? ' checked' : ''}> Council Members vote too (off: they give advice and an amount; the Trustees vote)</label></div></div>
+   ${field('sVF', 'Advisor: gives to the common fund in a year (Rs)', inp('sVF', c.votingFee, 'type="number" min="0"'))}
+   <input type="hidden" id="sAY" value="${c.advisorYearly}"><input type="checkbox" id="sAV" hidden checked><input type="checkbox" id="sCV" hidden checked></div>
    <h3 style="margin:20px 0 8px">🔎 Verification</h3>
    ${(X.verifierCount?.() || 0) < 2 ? `<div class="banner sm">⚠️ <span>There should be at least 2 Verification Officers; now there are</span> ${X.verifierCount?.() || 0}. <span>Tick "Verification Officer" for a person under Users.</span></div>` : ''}
    <div class="fs">${field('sVN', 'Officers who must verify each case', `<select id="sVN">${opt('1', 'One officer is enough', String(c.verifyNeed || 1))}${opt('2', 'Two officers', String(c.verifyNeed || 1))}</select>`)}</div>
    <h3 style="margin:16px 0 8px">🦷 Not paid from the common fund</h3><div class="row" style="flex-wrap:wrap;gap:10px">${Object.entries(L.MED_TYPES).map(([k, v]) => `<label class="chk"><input type="checkbox" data-mx="${k}"${(c.medExcluded || []).includes(k) ? ' checked' : ''}> ${esc(v)}</label>`).join('')}</div><p class="sm mute" style="margin-top:4px">Ticked kinds of medical care are paid only from the member's own savings. You, as Chairman, can still decide otherwise on a file.</p>
    <h3 style="margin:16px 0 8px">⏰ Time for each stage (days)</h3><p class="sm mute" style="margin-top:0">When a stage's time is up, the file moves on by itself. A death or a patient in the ICU goes straight to the Chairman; a wedding or an operation date shortens these days.</p><div class="fs">
-   ${field('sSdV', 'Verification', inp('sSdV', c.stageDays.verify, 'type="number" min="0.25" step="0.25"'))}${field('sSdA', 'Advisors\' remarks', inp('sSdA', c.stageDays.advise ?? 2, 'type="number" min="0.25" step="0.25"'))}${field('sSdR', 'Council Members\' advice', inp('sSdR', c.stageDays.review, 'type="number" min="0.25" step="0.25"'))}${field('sSdO', 'Voting', inp('sSdO', c.stageDays.vote, 'type="number" min="0.25" step="0.25"'))}${field('sSdC', "Chairman's decision", inp('sSdC', c.stageDays.chair, 'type="number" min="0.25" step="0.25"'))}
+   ${field('sSdV', 'Verification', inp('sSdV', c.stageDays.verify, 'type="number" min="0.25" step="0.25"'))}<input type="hidden" id="sSdA" value="${c.stageDays.advise ?? 2}">${field('sSdR', 'Advisors\' advice', inp('sSdR', c.stageDays.review, 'type="number" min="0.25" step="0.25"'))}${field('sSdO', 'Voting', inp('sSdO', c.stageDays.vote, 'type="number" min="0.25" step="0.25"'))}${field('sSdC', "Chairman's decision", inp('sSdC', c.stageDays.chair, 'type="number" min="0.25" step="0.25"'))}
    ${field('sMLd', 'Marriage: approve this many days before the wedding', inp('sMLd', c.marriageLeadDays, 'type="number" min="0"'))}${field('sOLd', 'Operation: approve this many days before', inp('sOLd', c.opLeadDays, 'type="number" min="0"'))}</div>
-   <p class="sm mute" style="margin-top:0">Verification Officers check each case first. If none is free of a conflict, an Advisor verifies, then a Council Member, then a Trustee.</p>
+   <p class="sm mute" style="margin-top:0">Verification Officers check each case first. If none is free of a conflict, an Advisor verifies, then an Advisor, then a Trustee.</p>
    <h3 style="margin:20px 0 8px">🔑 Authority of each rank on a file</h3>
-   <p class="sm mute" style="margin-top:0">How far each rank may raise or lower the system's common-fund amount, in % either side of the suggestion. The Chairman has no limit.</p><div class="fs">
-   ${field('sAuA', 'Advisor (%)', inp('sAuA', c.authority.advisor, 'type="number" min="0" max="100"'))}${field('sAuC', 'Council Member (%)', inp('sAuC', c.authority.council, 'type="number" min="0" max="100"'))}${field('sAuT', 'Trustee (%)', inp('sAuT', c.authority.trustee, 'type="number" min="0" max="100"'))}</div>
+   <p class="sm mute keep" style="margin-top:0">How far each rank may raise or lower the system's common-fund amount, in % either side of the suggestion (or the voters' decision). The heads and the Reserve limits still apply on top.</p><div class="fs">
+   ${field('sAuA', 'Advisor (%)', inp('sAuA', c.authority.advisor, 'type="number" min="0" max="100"'))}${field('sAuT', 'Trustee (%)', inp('sAuT', c.authority.trustee, 'type="number" min="0" max="100"'))}${field('sAuCh', 'Chairman, at most (%)', inp('sAuCh', c.authority.chair ?? 20, 'type="number" min="0" max="100"'))}</div>
    <h3 style="margin:20px 0 8px">🎓 Loans, scholarships and emergencies</h3><div class="fs">
    ${field('sLFM', 'Qarz-e-hasna opens only when the common fund holds at least (Rs)', inp('sLFM', c.loanFundMin, 'type="number" min="0"'))}${field('sLMin', 'Smallest loan (Rs)', inp('sLMin', c.loanMin, 'type="number" min="0"'))}${field('sLMax', 'Largest loan (Rs)', inp('sLMax', c.loanMax, 'type="number" min="0"'))}${field('sLMo', 'Most instalments (months)', inp('sLMo', c.loanMaxMonths, 'type="number" min="1" max="120"'))}
    ${field('sScM', 'Largest scholarship a year (Rs)', inp('sScM', c.scholarMax, 'type="number" min="0"'))}${field('sScR', 'Largest result reward (Rs)', inp('sScR', c.scholarRewardMax, 'type="number" min="0"'))}${field('sPgM', 'Scholarships at most a month (Rs)', inp('sPgM', c.progMonthly, 'type="number" min="0"'))}${field('sPgK', 'Kept for death and medical help (% of the help pool)', inp('sPgK', Math.round(c.progKeepPct * 100), 'type="number" min="0" max="100"'))}
@@ -1246,9 +1426,9 @@ VIEWS.settings = () => {
    <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sTO"${c.trusteeOfferOn !== false ? ' checked' : ''}> Trustee offer is on (announcement on Home and the news strip)</label></div>
    ${field('sTL', 'Launch date of the offer', inp('sTL', c.trusteeLaunch || c.startDate, 'type="date"'))}
    ${field('sTMo', 'Months the offer is open', inp('sTMo', c.trusteeMonths, 'type="number" min="1" max="60"'))}</div>
-   <p class="sm mute" style="margin:6px 0 0">Whoever gives the Trustee amount above to the common fund in total, from the launch date until the end of the offer, becomes a Trustee for life by themselves.</p>
+   <p class="sm mute" style="margin:6px 0 0">Whoever gives the Trustee amount above to the common fund in total, from the launch date until the end of the offer, becomes a Trustee by themselves.</p>
    <h3 style="margin:20px 0 8px">File route and daily quiz</h3><div class="fs">
-   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sPU"${c.putUpRequired !== false ? ' checked' : ''}> A member's support request is first put up by a Trustee, Council Member or Advisor</label></div>
+   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sPU"${c.putUpRequired !== false ? ' checked' : ''}> A member's support request is first put up by a Trustee or Advisor</label></div>
    <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sQz"${c.quizOn !== false ? ' checked' : ''}> Daily quiz for everyone is on (runs by itself)</label></div>
    ${field('sQzN', 'Questions a day', inp('sQzN', c.quizCount, 'type="number" min="3" max="20"'))}
    ${field('sQzA', 'Youngest age who can play', inp('sQzA', String(c.quizMinAge || 6), 'type="number" min="3" max="18"'))}</div>
@@ -1273,16 +1453,17 @@ async function saveSettings() {
   const c = cfg(), n = (id, d) => { const v = $('#' + id).value; return v === '' ? d : +v; }, pct = (id, d) => Math.min(100, Math.max(0, n(id, d))) / 100;
   if ($('#sHM') && !(pct('sHM', 15) + pct('sHD', 25) + pct('sHO', 20) > 0)) return $('#sErr').textContent = 'Give at least one head a share.';
   if ($('#sRes') && n('sRes', 40) < 40) return $('#sErr').textContent = 'The Reserve must be at least 40%.';
+  if ($('#sAway') && superAdmin()) { const v = $('#sAway').value, ms = v ? new Date(v + 'T23:59:00').getTime() : 0; if ((+S.owner?.awayUntil || 0) !== ms) { try { await dbApi.update('system', 'owner', { awayUntil: ms > Date.now() ? ms : 0 }); } catch (e) {} } }
   const o = { fundName: $('#sName').value.trim() || 'Family Welfare Fund', startDate: $('#sStart').value || c.startDate, chair: $('#sChair').value.trim(), treasurer: $('#sTreas').value.trim(), auditor: $('#sAud').value.trim(),
     monthlyStandard: Math.max(0, n('sMS', 1000)), monthlyReduced: Math.max(0, n('sMR', 500)), regFee: Math.max(0, n('sRF', 3000)), regFeeChild: Math.max(0, n('sRFC', 0)), commonPct: pct('sCP', 30), dueDay: Math.min(28, Math.max(1, n('sDD', 10))),
-    founderFee: Math.max(0, n('sFF', 100000)), votingFee: Math.max(0, n('sVF', 200000)), bigDonation: Math.max(0, n('sBD', 25000)), maxOverdueMonths: Math.max(0, n('sMO', 2)), reducedStatuses: $$('[data-red]').filter(i => i.checked).map(i => i.dataset.red),
-    defaultInflation: n('sInfl', c.defaultInflation * 100) / 100, headPct: { marriage: pct('sHM', 15), medical: pct('sHD', 25), other: pct('sHO', 20) }, reservePct: Math.max(0.4, pct('sRes', 40)), yearIncomePct: pct('sYI', 60), savingsPct: Math.min(0.5, pct('sSV', 5)), rolloverPct: pct('sRoll', 50), budgetPct: pct('sBud', 75), maxHelpsPerHousehold: Math.max(1, n('sMax', 2)), nonMemberFactor: pct('sNM', 25),
+    founderFee: Math.max(0, n('sFF', 100000)), votingFee: Math.max(0, n('sVF', 200000)), bigDonation: Math.max(0, n('sBD', 25000)), healthStreakPts: Math.max(0, Math.round(+$('#sHStreak').value || 0)), healthLatePts: Math.max(0, Math.round(+$('#sHLate').value || 0)), healthDonStep: Math.max(100, Math.round(+$('#sHDon').value || 500)), arrearsCutPct: Math.min(1, Math.max(0, (+$('#sACut').value || 0) / 100)), arrearsFloorPlus: Math.min(1, Math.max(0, (+$('#sAFloor').value || 0) / 100)), reducedStatuses: $$('[data-red]').filter(i => i.checked).map(i => i.dataset.red),
+    defaultInflation: n('sInfl', c.defaultInflation * 100) / 100, headPct: { marriage: pct('sHM', 15), medical: pct('sHD', 25), other: pct('sHO', 20) }, reservePct: Math.max(0.4, pct('sRes', 40)), yearIncomePct: pct('sYI', 60), savingsPct: Math.min(0.5, pct('sSV', 5)), overrideMaxPct: Math.min(1, Math.max(0, (+$('#sOvMax').value || 50) / 100)), actingDays: Math.min(90, Math.max(3, Math.round(+$('#sActD').value || 15))), dualAbove: Math.max(0, Math.round(+$('#sDual').value || 0)), emgObjHours: Math.min(168, Math.max(1, Math.round(+$('#sEmgObj').value || 24))), helpFrom: /^\d{4}-\d{2}-\d{2}$/.test($('#sHelpFrom').value) ? $('#sHelpFrom').value : '', payoutFee: Object.fromEntries(['raast', 'jazzcash', 'easypaisa', 'cash', 'ibftFree', 'ibftPct', 'ibftCap'].map(k => [k, Math.max(0, +$('#sPf_' + k).value || 0)])), txFee: Object.fromEntries(['jazzcash', 'easypaisa', 'bank', 'cash'].map(k => [k, Math.max(0, Math.min(1000, Math.round(+$('#sTx_' + k).value || 0)))])), rolloverPct: pct('sRoll', 60), carryPct: Math.min(1 - pct('sRoll', 60), pct('sCarry', 40)), budgetPct: pct('sBud', 75), maxHelpsPerHousehold: Math.max(1, n('sMax', 2)), nonMemberFactor: pct('sNM', 25),
     openingReserve: n('sOR', 0), openingPool: n('sOP', 0), inflation: { ...c.inflation }, occasions: {}, updatedAt: now(), updatedBy: uid(),
     yearCapPct: pct('sCap', 30), protectPct: Math.min(0.9, pct('sProt', 20)), caseMaxPct: Math.min(0.5, Math.max(0.05, pct('sCaseMax', 20))), emergencyRate: Math.min(0.5, Math.max(0.01, pct('sEmRate', 6))), voteAbove: Math.max(0, n('sVote', 100000)), outsideMax: Math.max(0, n('sOut', 0)), councilYearly: c.councilYearly, councilYearlyOn: $('#sCYon').checked, advisorYearly: Math.max(0, n('sAY', 100000)), advisorsVote: $('#sAV').checked, councilVotes: $('#sCV').checked, putUpRequired: $('#sPU').checked, quizOn: $('#sQz').checked, quizCount: Math.min(20, Math.max(3, n('sQzN', 10))), quizPrizes: [], quizBudget: 0,
     quizMinAge: Math.min(18, Math.max(3, +($('#sQzA').value.split(/[,،]/)[0] || 6) || 6)), quizMaxAge: 120, quizOwn: textToOwn($('#sQzC').value, c), quizCustom: '', quizSeconds: Math.min(60, Math.max(8, n('sQzS', 15))),
     verifyNeed: +($('#sVN')?.value || 1) === 2 ? 2 : 1, medExcluded: $$('[data-mx]').filter(x => x.checked).map(x => x.dataset.mx),
     stageDays: { verify: Math.max(0.25, n('sSdV', 3)), advise: Math.max(0.25, n('sSdA', 2)), review: Math.max(0.25, n('sSdR', 3)), vote: Math.max(0.25, n('sSdO', 5)), chair: Math.max(0.25, n('sSdC', 7)) }, marriageLeadDays: Math.max(0, n('sMLd', 75)), opLeadDays: Math.max(0, n('sOLd', 3)),
-    authority: { advisor: Math.min(100, Math.max(0, n('sAuA', 10))), council: Math.min(100, Math.max(0, n('sAuC', 20))), trustee: Math.min(100, Math.max(0, n('sAuT', 30))) },
+    authority: { advisor: Math.min(100, Math.max(0, n('sAuA', 10))), council: Math.min(100, Math.max(0, n('sAuA', 10))), trustee: Math.min(100, Math.max(0, n('sAuT', 15))), chair: Math.min(100, Math.max(0, n('sAuCh', 20))) },
     loanFundMin: Math.max(0, n('sLFM', 5000000)), loanMin: Math.max(0, n('sLMin', 200000)), loanMax: Math.max(n('sLMin', 200000), n('sLMax', 500000)), loanMaxMonths: Math.min(120, Math.max(1, n('sLMo', 24))),
     scholarMax: Math.max(0, n('sScM', 100000)), scholarRewardMax: Math.max(0, n('sScR', 10000)), progMonthly: Math.max(0, n('sPgM', 100000)), progKeepPct: pct('sPgK', 50), emergencyLimit: Math.max(0, n('sEmL', 50000)), invoiceStart: /^\d{4}-\d{2}$/.test($('#sInS')?.value || '') ? $('#sInS').value : '', autoInvoices: $('#sInv') ? $('#sInv').checked : true, expenseFundMin: Math.max(0, n('sExM', 5000000)), expTwoAbove: Math.max(0, n('sExT', 25000)), invoiceDays: Math.min(90, Math.max(1, n('sInD', 15))),
     cakeOn: false,
@@ -1454,11 +1635,11 @@ X = install({
     L, S, VIEWS, AFTER, PATCH, ACT, FORM, dbApi, authApi, now, newId, LANG, setLang, ADMIN_EMAIL,
     $, $$, esc, rs, num, opt, field, inp, fdate, fdt, toast, friendly, busy, download, today, openDialog, closeDialog, avatar,
     cfg, uid, isAdmin, superAdmin, emailAdmin, isFounder, canVote, canSeeFund, isCouncil, roleLabel, userById, userName, personById, hhById, personLabel, pcode, hcode,
-    fundPersons, myPersons, myHouseholds, allEntries, myEntries, byDate, fund, addEntry, personalOf, entryRow, openReceipt, render, schedule, statusSel, entryForm,
+    actingNow, chairAwayNow, fundPersons, myPersons, myHouseholds, allEntries, myEntries, byDate, fund, addEntry, personalOf, entryRow, openReceipt, render, schedule, statusSel, entryForm,
     householdCard, personRow, requestRow, receiptLines, csvRow, plain, revive, confirmLocal, findPerson, personDatalist, fundOwnerUid, X: () => X,
   };
   const afters = [X.afterData].filter(Boolean), renders = [];
-  for (const inst of [installSecure, installPrefs, installPlus, installCouncil, installFamily, installCauses, installMirath, installRules, installChat, installQuiz, installFundOps, installReports, installTour, installStatement, installDesk, installBooks, installAssistant]) {
+  for (const inst of [installSecure, installPrefs, installPlus, installCouncil, installFamily, installCauses, installMirath, installDeath, installContacts, installTestData, installReceived, installFamConsent, installFamLoan, installTerms, installNotices, installSysJobs, installBackupX, installAppUpdate, installFunders, installRules, installChat, installQuiz, installFundOps, installReports, installTour, installStatement, installDesk, installBooks, installAssistant]) {
     const api = inst(ctx) || {};
     if (api.afterData) afters.push(api.afterData);
     if (api.afterRender) renders.push(api.afterRender);

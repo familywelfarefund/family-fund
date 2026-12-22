@@ -207,6 +207,7 @@ export function installSecure(ctx) {
   VIEWS.backup = () => {
     const b = S.backupInfo || {}, every = b.every || cfg().backupEvery || 'weekly', due = api.backupDue();
     return `<h2 style="margin-bottom:12px">Backup</h2>
+    <div class="card"><h3>📊 Excel and PDF</h3><p class="sm" style="margin:6px 0">The whole record in one Excel file, and a one-page summary to save as PDF. Keep them outside Google.</p><div class="row"><button class="pri sm" data-act="xlsBackup">Download Excel</button><button class="sm" data-act="pdfSummary">PDF summary</button></div></div>
     <div class="card"><div class="row" style="align-items:flex-start"><div style="font-size:40px" aria-hidden="true">☁️</div><div style="flex:1"><h3>Last backup</h3>
       <p class="sm" style="margin:6px 0">${b.at ? `<span class="dt">${esc(fdt(b.at))}</span> · ${esc(b.byName || '')}${b.encrypted ? ' · <span>password protected</span>' : ''}${b.size ? ' · ' + num(Math.round(b.size / 1024)) + ' KB' : ''}` : 'No backup has been made yet.'}</p>
       ${b.counts ? `<p class="mute xs" style="margin:0">${num(b.counts.entries || 0)} <span>entries</span> · ${num(b.counts.persons || 0)} <span>people</span> · ${num(b.counts.users || 0)} <span>users</span>${b.counts.chat ? ' · ' + num(b.counts.chat) + ' <span>chat messages</span>' : ''}</p>` : ''}

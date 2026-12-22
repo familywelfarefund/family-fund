@@ -109,7 +109,7 @@ export function installChat(ctx) {
   // Google Photos or YouTube (unlisted) and shares the link; each person who taps it watches it or saves it on their own phone
   const VIDEO_OK = u => /^https:\/\/((www\.|m\.)?youtube\.com|youtu\.be|drive\.google\.com|photos\.google\.com|photos\.app\.goo\.gl)\/[^\s<>"']{1,400}$/i.test(String(u || ''));
   ACT.chatVideo = () => {
-    if (!can('video')) return toast('Videos open at the Council Member rank. See Chat ranks.');
+    if (!can('video')) return toast('Videos open at the Advisor rank. See Chat ranks.');
     ctx.openDialog(`<form data-form="chatVideo" class="dlg" style="padding:0"><div class="dh"><h3>Share a video</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
       <ol class="sm" style="margin:0;padding-inline-start:20px"><li>Put the video on your Google Drive, Google Photos or YouTube (choose "Unlisted").</li><li>Set sharing to "Anyone with the link" and copy the link.</li><li>Paste it here.</li></ol>
       <p class="xs mute">The video is not stored in the app, so it uses none of the fund's free space. Each person who taps it watches it or saves it on their own phone.</p>
@@ -377,7 +377,7 @@ export function installChat(ctx) {
   };
   ACT.chatRanks = () => {
     const c = ctx.cfg(), am = tiers().amounts || [c.tiers[0], c.tiers[1], +c.advisorYearly || 0, +c.votingFee || 0];
-    const how = ['Joined, no payment yet', 'Pays the monthly contribution', `Gives ${ctx.rs(am[0])} or more to the common fund in a year`, `Gives ${ctx.rs(am[1])} or more to the common fund in a year`, `Gives ${ctx.rs(am[2])} or more to the common fund in a year`, `Gives ${ctx.rs(am[3])} or more to the common fund in a year`, 'Trustee for life', 'Custodian of the fund'];
+    const how = ['Joined, no payment yet', 'Pays the monthly contribution', `Gives ${ctx.rs(am[0])} or more to the common fund in a year`, `Gives ${ctx.rs(am[1])} or more to the common fund in a year`, `Gives ${ctx.rs(am[2])} or more to the common fund in a year`, `Gives ${ctx.rs(am[3])} or more to the common fund in a year`, 'Founder Trustee', 'Custodian of the fund'];
     ctx.openDialog(`<div class="dh"><h3>🏅 Chat ranks</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
       <p class="sm mute" style="margin-top:0">Every rank is the family's thank-you for gifts to the common fund. Everyone is equal in the family and in the chat; a higher rank only opens a few extra chat features.</p>
       ${L.RANKS.map((R, i) => { const opens = Object.keys(L.CHAT_PRIV).filter(k => privMin(k) === i).map(k => L.PRIV_LABEL[k]); return `<div class="li"><div class="t"><b class="rk rk${i}">${R.badge || '•'} ${esc(i === 7 ? L.CHAIR_TITLE.en : R.en)}</b><div class="mute xs">${esc(how[i])}</div>${opens.length ? `<div class="xs">➕ ${opens.map(x => `<span>${esc(x)}</span>`).join(', ')}</div>` : ''}</div>${i === myRank() ? '<span class="tag ok">You</span>' : ''}</div>`; }).join('')}

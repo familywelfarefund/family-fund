@@ -85,7 +85,7 @@ export function installAssistant(ctx) {
     [['due day', 'akhri tareekh', 'aakhri tareekh'], 'dueDay', 'Due day of the month'],
     [['vote above', 'voters above', 'voting limit', 'voting ki hadd'], 'voteAbove', 'Help above this goes to the voters'],
     [['big donation', 'bara atiya'], 'bigDonation', 'Announce donations from'],
-    [['yearly gift', 'saalana', 'council yearly'], 'councilYearly', 'Yearly gift for Trustees and Council Members'],
+    [['yearly gift', 'saalana', 'council yearly'], 'councilYearly', 'Yearly gift for Trustees and Advisors'],
   ];
   function adminIntent(q, raw) {
     if (!isAdmin()) return null;

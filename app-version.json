@@ -1,0 +1,12 @@
+{
+  "web": "9.5",
+  "android": "1.3",
+  "androidCode": 4,
+  "apk": "Family-Welfare-Fund-Android.apk",
+  "date": "2026-12-22",
+  "notes": [
+    "Works with the newest Android versions (edge to edge screens).",
+    "Shows the app version under Settings › App update.",
+    "Checks for a new app version by itself."
+  ]
+}

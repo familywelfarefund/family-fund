@@ -7,11 +7,12 @@ export const TYPES = {
   monthly:         { label: 'Monthly contribution',      cash: 1, person: 1, months: 1 },
   registration:    { label: 'Registration fee',          cash: 1, person: 1 },
   founderFee:      { label: 'Trustee fee',               cash: 1, user: 1 },
-  votingFee:       { label: 'Council / Advisor yearly gift', cash: 1, user: 1 },
+  votingFee:       { label: 'Advisor yearly gift', cash: 1, user: 1 },
   donation:        { label: 'Donation',                  cash: 1 },
   endowment:       { label: 'Donation to Reserve',       cash: 1 },
   persDonate:      { label: 'Personal fund to common fund', cash: 0, person: 1 },
   persWithdraw:    { label: 'Personal fund payout',      cash: -1, person: 1, occ: 1 },
+  famRepayIn:      { label: 'Family qarz repaid',        cash: 1, person: 1 },
   help:            { label: 'Help payment',              cash: -1, person: 1, occ: 1 },
   expense:         { label: 'Expense',                   cash: -1 },
   bankCharge:      { label: 'Bank charge',               cash: -1 },
@@ -23,20 +24,21 @@ export const TYPES = {
   qurbaniUse:      { label: 'Qurbani share from savings', cash: 0, fund: 1 },
   qurbaniOut:      { label: 'Qurbani: bull bought',      cash: -1, fund: 1 },
   qurbaniRefund:   { label: 'Qurbani: difference returned', cash: -1, fund: 1 },
-  inheritOut:      { label: 'Personal fund to nominee',  cash: 0, person: 1 },
-  inheritIn:       { label: 'Received as nominee',       cash: 0, person: 1 },
-  inheritPaid:     { label: 'Personal fund paid to nominee', cash: -1, person: 1 },
+  inheritOut:      { label: 'Inheritance: to an heir',  cash: 0, person: 1 },
+  inheritIn:       { label: 'Inheritance received',       cash: 0, person: 1 },
+  inheritPaid:     { label: 'Inheritance paid in cash', cash: -1, person: 1 },
   loanOut:         { label: 'Qarz-e-hasna given',        cash: -1, person: 1 },
   loanRepay:       { label: 'Qarz-e-hasna instalment',   cash: 1, person: 1 },
   scholarship:     { label: 'Education scholarship',     cash: -1, person: 1 },
   loanWaive:       { label: 'Qarz-e-hasna waived (written off)', cash: 0, person: 1 },
   opening:         { label: 'Opening balance (before the app)', cash: 0, person: 1, months: 1 },
-  refund:          { label: 'Refund (money paid back)',  cash: -1 },   // v9.4: takes back the same shares the original entry added
+  refund:          { label: 'Refund (money paid back)',  cash: -1 },
+  txFeeIn:         { label: 'Transaction fee (paid by the member)', cash: 1 },   // v9.5: kept apart in the Transaction fees head; it pays the bank and wallet charges   // v9.4: takes back the same shares the original entry added
 };
 // the chain of command (one place, easy to change):
-// Chairman (main admin) > Trustees (founders, for life) > Council Members (vote, by yearly gift) > Advisors (opinion, by yearly gift) > Members
+// Chairman (main admin) > Trustees (founders, for life) > Advisors (vote, by yearly gift) > Advisors (opinion, by yearly gift) > Members
 export const TRUSTEE_TITLE = { en: 'Trustee', ur: 'ٹرسٹی' };
-export const VOTER_TITLE = { en: 'Council Member', ur: 'رکنِ شوریٰ' };
+export const VOTER_TITLE = { en: 'Advisor', ur: 'مشیر' };
 export const ADVISOR_TITLE = { en: 'Advisor', ur: 'مشیر' };
 // the title of the Chairman; it goes with the Chairman rights when they pass to someone else
 export const CHAIR_TITLE = { en: 'Chairman', ur: 'چیئرمین' };
@@ -46,7 +48,7 @@ export const STATUSES = {
   govt: 'Government employee', business: 'Business', unemployed: 'Unemployed', retired: 'Retired',
 };
 export const PAY_METHODS = { jazzcash: 'JazzCash', easypaisa: 'Easypaisa', bank: 'Bank transfer', cash: 'Cash to admin' };
-export const PAY_KINDS = { join: 'Membership + first months', household: 'Whole household (main member + dependants)', monthly: 'Monthly contribution', donation: 'Donation to common fund', pool: 'Donation to a special fund', loan: 'Qarz-e-hasna instalment', founder: 'Trustee offer (to the common fund)', voting: 'Yearly gift (Council Member / Advisor)' };
+export const PAY_KINDS = { join: 'Membership + first months', household: 'Whole household (main member + dependants)', monthly: 'Monthly contribution', donation: 'Donation to common fund', pool: 'Donation to a special fund', loan: 'Qarz-e-hasna instalment', famRepay: 'Family qarz repayment', founder: 'Trustee offer (to the common fund)', voting: 'Yearly gift (Advisor)' };
 
 export const RELATIONS = ['Head', 'Spouse', 'Son', 'Daughter', 'Father', 'Mother', 'Father-in-law', 'Mother-in-law', 'Brother', 'Sister', 'Grandson', 'Granddaughter', 'Daughter-in-law', 'Son-in-law', 'Other'];
 export const MARITAL = ['Single', 'Married', 'Widowed', 'Divorced'];
@@ -64,17 +66,17 @@ export const DEFAULTS = {
   commonPct: 0.30,              // share of every monthly payment that goes to the common fund; the rest stays in the member's own (personal) fund
   founderFee: 100000,           // one-time, makes a Trustee with voting right
   bigDonation: 25000,           // a donation of at least this much is announced to every member
-  voteAll: true,                // Trustees and Council Members vote first on every support that uses the common fund (only on that part)
+  voteAll: true,                // Trustees and Advisors vote first on every support that uses the common fund (only on that part)
   famScope: 'close',           // marriage/medical: family contributions from the close family ('close') or every member's personal fund ('all')
   commonForPersonal: true,      // marriage/medical: after own fund and family contributions, the common fund may cover the rest
-  votingFee: 200000,            // Council Member: gives at least this much to the common fund in a year (votes)
+  votingFee: 200000,            // Advisor: gives at least this much to the common fund in a year (votes)
   advisorYearly: 100000,        // Advisor: gives at least this much to the common fund in a year (sees the fund, gives opinions)
   advisorsVote: false,          // the Chairman can let Advisors vote too
   trusteeLaunch: '',            // the app's launch date for the Trustee offer (empty: the fund's start date)
   trusteeMonths: 6,             // whoever gives the Trustee amount to the common fund within this many months of the launch becomes a Trustee for life
   trusteeOfferOn: true,
   dastoorVersion: 1,            // members accept the rules (Dastoor); the Chairman raises this when the rules change
-  putUpRequired: true,          // a member's support request is first put up by a Trustee, Council Member or Advisor, then voted on
+  putUpRequired: true,          // a member's support request is first put up by a Trustee or Advisor, then voted on
   quizOn: true,                 // the daily quiz for everyone (runs by itself)
   quizCount: 10,                // questions a day
   quizPrizes: [1000, 700, 500], // prizes for 1st, 2nd and 3rd (Rs), from the common fund, recorded by themselves
@@ -84,12 +86,12 @@ export const DEFAULTS = {
   cakeOn: false,                // a birthday cake for every member from the common fund (the Chairman approves each one)
   cakeAmount: 2000,             // the cake amount (Rs)
   stageDays: { verify: 3, advise: 2, review: 3, vote: 5, chair: 7 },
-  councilVotes: false,          // v9.3: Trustees vote; Council Members give advice and an amount (set true to let them vote too)   // normal time for each stage; the system shortens it by the case
+  councilVotes: true,          // v9.3: Trustees vote; Advisors give advice and an amount (set true to let them vote too)   // normal time for each stage; the system shortens it by the case
   marriageLeadDays: 75,         // a marriage's money should be approved about 2 to 3 months before the wedding
   opLeadDays: 3,                // an operation's money should be approved this many days before its date
   medExcluded: ['dental', 'opd', 'checkup', 'cosmetic', 'glasses', 'vitamins', 'pregnancy', 'abroad'],   // kinds of medical care the common fund does not pay for (own savings can still be used)
   verifyNeed: 1,                // Verification Officers who must verify each case (1 or 2)
-  authority: { advisor: 10, council: 20, trustee: 30 },   // how far (in % of the system's common-fund suggestion) each rank may raise or lower it on a file; the Chairman has no limit
+  authority: { advisor: 10, council: 10, trustee: 15, chair: 20 },   // v9.5: Advisor 10%, Trustee 15%, Chairman at most 20%   // how far (in % of the system's common-fund suggestion) each rank may raise or lower it on a file; the Chairman has no limit
   emergencyLimit: 50000,        // the Chairman can release this much at once for a death or accident, without waiting for votes
   progKeepPct: 0.5,             // share of the open help pool always kept for death and medical help (loans and scholarships never touch it)
   progMonthly: 100000,          // at most this much a month for scholarships (loans follow their own 50 lakh rule)
@@ -111,7 +113,12 @@ export const DEFAULTS = {
   reservePct: 0.40,             // share of every common-fund income kept in the Reserve (never spent)
   budgetPct: 0.75,              // max share of the Help Pool that can be spent in one year
   maxHelpsPerHousehold: 2,      // per calendar year
-  nonMemberFactor: 0.25,        // family members who are not fund members get this share of the normal limits
+  nonMemberFactor: 0.25,
+  healthLatePts: 5,              // v9.5: account health: points off for each late month in the last 12 months
+  healthDonStep: 500, healthDonPts: 5,
+  healthStreakPts: 5,            // v9.5: every 12 months in a row paid on time bring back 5 points   // v9.5: every Rs 500 given to the common fund brings back 5 points (dues must be paid first)
+  arrearsCutPct: 0.20,          // v9.5: each month of unpaid dues cuts a member's common-fund help limit by this share
+  arrearsFloorPlus: 0.10,       // v9.5: however much is unpaid, the limit stays this much above a non-member's        // family members who are not fund members get this share of the normal limits
   openingReserve: 0,
   openingPool: 0,
   occasions: {
@@ -137,11 +144,14 @@ export const DEFAULTS = {
   yearIncomePct: 0.60,          // v9.4 yearly limit: 60% of the year's new money for the common fund ...
   savingsPct: 0.05,             // ... plus 5% of the savings it held on 1 January
   headPct: { marriage: 0.15, medical: 0.25, other: 0.20 },   // v9.4: the yearly limit is shared by the heads in this ratio (15 : 25 : 20)
-  rolloverPct: 0.50,            // v9.4: half of each year's unspent money moves into the Reserve at the year's end
+  rolloverPct: 0.60,            // v9.5: 60% of each year's unspent money moves into the Reserve at the year's end
+  emgObjHours: 24,
+  overrideMaxPct: 0.5,          // v9.5: the Chairman's override of a child's objection takes at most half of that person's savings              // v9.5: in an emergency a child's share is used unless they object within this many hours
+  carryPct: 0.40,               // v9.5: 40% of each year's unspent money is added to next year's spending limit
   caseMaxPct: 0.20,             // v9.4: no single case may take more than this share of the Help Pool, even with the Chairman's approval (the Reserve is never touched)
   emergencyRate: 0.06,          // v9.4: expected help cases a year for each 100 members is 6 (used to judge the risk of a big payment)
   protectPct: 0.20,             // this share of the Help Pool is kept only for death and serious medical help
-  councilYearlyOn: true,        // titles by yearly gift (Council Member / Advisor) are on; the Chairman can switch them off
+  councilYearlyOn: true,        // titles by yearly gift (Advisor) are on; the Chairman can switch them off
   councilYearly: 100000,        // (older setting, kept for old data) now the Advisor amount is advisorYearly
 };
 
@@ -220,9 +230,10 @@ export const fmtMonth = ym => { const [y, m] = String(ym).split('-'); return (MN
 export function cfgOf(raw) {
   const c = raw || {};
   const out = { ...DEFAULTS, ...c, inflation: { ...(c.inflation || {}) }, occasions: {}, accounts: {} };
+  if (c.carryPct == null && +c.rolloverPct === 0.5) out.rolloverPct = 0.6;   // v9.5: the old 50% setting becomes 60% Reserve + 40% next year
   for (const k of Object.keys(DEFAULTS.occasions)) out.occasions[k] = { ...DEFAULTS.occasions[k], ...((c.occasions || {})[k] || {}) };
   for (const k of Object.keys(DEFAULTS.accounts)) out.accounts[k] = { ...DEFAULTS.accounts[k], ...((c.accounts || {})[k] || {}) };
-  out.authority = { ...DEFAULTS.authority, ...(c.authority || {}) };
+  out.authority = c.authority && c.authority.chair != null ? { ...DEFAULTS.authority, ...c.authority } : { ...DEFAULTS.authority };   // older settings (no Chairman limit) take the v9.5 limits
   out.stageDays = { ...DEFAULTS.stageDays, ...(c.stageDays || {}) };
   out.reducedStatuses = Array.isArray(c.reducedStatuses) ? c.reducedStatuses : DEFAULTS.reducedStatuses;
   out.tiers = Array.isArray(c.tiers) && c.tiers.length === 5 ? c.tiers.map(Number) : DEFAULTS.tiers;
@@ -232,6 +243,14 @@ export function cfgOf(raw) {
   return out;
 }
 export const startYear = c => +String(c.startDate).slice(0, 4);
+// v9.5: the first year is a collection year. Until helpFrom the common fund gives only death help; the yearly limit,
+// the heads and all other help from it start on helpFrom (by default 1 January of the second year). Personal funds are not affected.
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const helpFrom = c => (/^\d{4}-\d{2}-\d{2}$/.test(c.helpFrom || '') ? c.helpFrom : ((startYear(c) || new Date().getFullYear()) + 1) + '-01-01');
+export const collecting = (c, now) => isoDay(now || new Date()) < helpFrom(c);
+export const collectMsg = c => `Until ${fmtHelpFrom(c)} the common fund is only collecting money and gives only death help. This help starts on ${fmtHelpFrom(c)}. A member can still use their own personal fund for a medical emergency or a marriage.`;
+const fmtHelpFrom = c => { const [y, m, d] = helpFrom(c).split('-').map(Number); return `${d} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]} ${y}`; };
+export { fmtHelpFrom };
 
 // How much the help limits have grown with inflation since the fund started (1.00 in the first year)
 export function indexFor(c, y) {
@@ -265,7 +284,7 @@ export const isAdultNow = person => { const a = ageOn(person.dob); return a === 
 /* ---------------- money split ---------------- */
 // Returns the change in: common fund (reserve+pool) and the member's personal fund
 export function split(c, type, amount, extra) {
-  let reserve = 0, pool = 0, personal = 0;
+  let reserve = 0, pool = 0, personal = 0, fees = 0;
   const toCommon = v => { const r = Math.round(v * c.reservePct); reserve += r; pool += v - r; };
   switch (type) {
     case 'monthly': { const com = Math.round(amount * c.commonPct); toCommon(com); personal = amount - com; break; }
@@ -273,14 +292,25 @@ export function split(c, type, amount, extra) {
     case 'endowment': reserve = amount; break;
     case 'persDonate': personal = -amount; toCommon(amount); break;
     case 'persWithdraw': case 'inheritOut': case 'inheritPaid': personal = -amount; break;
-    case 'inheritIn': case 'opening': personal = amount; break;
-    case 'help': case 'expense': case 'bankCharge': case 'loanOut': case 'scholarship': pool = -amount; break;
+    case 'inheritIn': case 'opening': case 'famRepayIn': personal = amount; break;
+    case 'help': case 'expense': case 'loanOut': case 'scholarship': pool = -amount; break;
+    case 'txFeeIn': fees = amount; break;
+    case 'bankCharge': fees = -amount; break;   // v9.5: bank and wallet charges are paid from the Transaction fees head
     case 'loanRepay': pool = amount; break;
     case 'reserveTransfer': reserve = -amount; pool = amount; break;
     default: break;
   }
-  return { reserve, pool, common: reserve + pool, personal };
+  return { reserve, pool, common: reserve + pool, personal, ...(fees ? { fees } : {}) };
 }
+export const TXFEE = { jazzcash: 35, easypaisa: 35, bank: 35, cash: 0 };
+// v9.5: the charge on a payout is taken from the member's payout (SBP: Raast free; IBFT free up to Rs 25,000, above it 0.1% up to Rs 200)
+export const PAYOUT_FEE = { raast: 0, jazzcash: 35, easypaisa: 35, cash: 35, ibftFree: 25000, ibftPct: 0.1, ibftCap: 200 };
+export function payoutFeeFor(c, method, amount) {
+  const f = { ...PAYOUT_FEE, ...(c.payoutFee || {}) }, a = Math.max(0, +amount || 0);
+  if (method === 'bank') return a <= +f.ibftFree ? 0 : Math.min(+f.ibftCap, Math.round(a * +f.ibftPct / 100));
+  return Math.max(0, Math.round(+(f[method] ?? 0)));
+}
+export const txFeeFor = (c, method) => Math.max(0, Math.round(+((c.txFee || {})[method] ?? TXFEE[method] ?? 0)));
 export const live = entries => entries.filter(e => !e.cancelled);
 const yearOf = e => +String(e.date).slice(0, 4);
 
@@ -338,10 +368,10 @@ export function defaulterList(c, persons, entries, now) {
 export function fundState(c, entries, now) {
   now = now || new Date();
   const Y = now.getFullYear(), jan = Y + '-01-01';
-  let reserve = +c.openingReserve || 0, pool = +c.openingPool || 0, poolStart = +c.openingPool || 0, poolIn = 0, helped = 0, helpCount = 0, personal = 0, spent = 0, special = 0, commonStart = (+c.openingReserve || 0) + (+c.openingPool || 0), commonIn = 0;
+  let fees = 0, reserve = +c.openingReserve || 0, pool = +c.openingPool || 0, poolStart = +c.openingPool || 0, poolIn = 0, helped = 0, helpCount = 0, personal = 0, spent = 0, special = 0, commonStart = (+c.openingReserve || 0) + (+c.openingPool || 0), commonIn = 0;
   for (const e of live(entries)) {
     if (e.fundId) { special += (TYPES[e.type]?.cash ?? 1) * e.amount; continue; }
-    reserve += e.reserve || 0; pool += e.pool || 0; personal += e.personal || 0;
+    reserve += e.reserve || 0; pool += e.pool || 0; personal += e.personal || 0; fees += e.fees || 0;
     if (e.date < jan) { poolStart += e.pool || 0; commonStart += (e.reserve || 0) + (e.pool || 0); }
     else if (yearOf(e) === Y) {
       if ((e.pool || 0) > 0) poolIn += e.pool;
@@ -354,7 +384,7 @@ export function fundState(c, entries, now) {
   const yearCap = Math.round((c.yearCapPct ?? 1) * (commonStart + commonIn));
   const protectedAmt = Math.max(0, Math.round(pool * (+c.protectPct || 0)));
   return {
-    Y, reserve, pool, total: reserve + pool, personal, special, held: reserve + pool + personal + special, helped, helpCount, spent,
+    Y, reserve, pool, total: reserve + pool, personal, special, fees, held: reserve + pool + personal + special + fees, helped, helpCount, spent,
     budget: Math.max(0, Math.min(c.budgetPct * (poolStart + poolIn), yearCap) - helped), yearCap, capUsedPct: yearCap > 0 ? Math.min(100, Math.round(helped / yearCap * 100)) : 0,
     protectedAmt, openPool: Math.max(0, pool - protectedAmt), idx: indexFor(c, Y), commonStart, commonIn, rolled: ro.moved,
   };
@@ -364,24 +394,38 @@ export function fundState(c, entries, now) {
 export const HEADS = { marriage: 'Marriage', medical: 'Medical', other: 'Others (death, help outside, expenses)' };
 export const headOf = (occ, outside) => outside ? 'other' : occ === 'marriage' ? 'marriage' : occ === 'medical' ? 'medical' : 'other';
 const headPcts = c => { const h = c.headPct || {}; return { marriage: +(h.marriage ?? 0.15), medical: +(h.medical ?? 0.25), other: +(h.other ?? 0.20) }; };
-const spentOf = e => e.type === 'help' ? headOf(e.occasion, e.outside) : (e.type === 'expense' || e.type === 'bankCharge' || e.type === 'scholarship' || e.type === 'loanWaive') ? 'other' : '';
+const spentOf = e => e.type === 'help' ? headOf(e.occasion, e.outside) : (e.type === 'expense' || (e.type === 'bankCharge' && !e.fees) || e.type === 'scholarship' || e.type === 'loanWaive') ? 'other' : '';
 // money spent from the common fund in year Y, by head
 function headSpent(entries, Y) { const s = { marriage: 0, medical: 0, other: 0 }; for (const e of live(entries)) { if (e.fundId || yearOf(e) !== Y) continue; const k = spentOf(e); if (k) s[k] += e.amount; } return s; }
 // each year's spending limit: yearIncomePct of the year's new money for the common fund, plus savingsPct of what it held on 1 January
 // (like a household that lives on its income and touches its savings only a little), so the fund keeps growing
-export function yearLimit(c, entries, Y) {
+function baseLimit(c, entries, Y) {
   let start = (+c.openingReserve || 0) + (+c.openingPool || 0), income = 0;
   for (const e of live(entries)) { if (e.fundId) continue; const y = yearOf(e), d = (e.reserve || 0) + (e.pool || 0); if (y < Y) start += d; else if (y === Y && d > 0) income += d; }
   const ip = Math.min(1, Math.max(0, +(c.yearIncomePct ?? 0.6))), sp = Math.min(0.5, Math.max(0, +(c.savingsPct ?? 0.05)));
   start = Math.max(0, start);
-  return { start, income, ip, sp, limit: Math.round(income * ip + start * sp) };
+  return { start, income, ip, sp, base: Math.round(income * ip + start * sp) };
 }
-// half (rolloverPct) of what each finished year left unspent moves into the Reserve
+// v9.5: what each finished year left unspent: rolloverPct of it goes into the Reserve, carryPct is added to the next year's limit
+function rollPcts(c) { const rp = Math.min(1, Math.max(0, +(c.rolloverPct ?? 0.6))), cp = Math.min(1 - rp, Math.max(0, +(c.carryPct ?? 0.4))); return { rp, cp }; }
+function yearChain(c, entries, upTo) {
+  const y0 = startYear(c) || upTo, { rp, cp } = rollPcts(c), out = []; let carry = 0;
+  const hy = +helpFrom(c).slice(0, 4);
+  for (let y = y0; y <= upTo; y++) {
+    if (y < hy) { out.push({ y, ...baseLimit(c, entries, y), base: 0, carryIn: 0, usable: 0, spent: 0, unspent: 0, moved: 0, carryOut: 0, collecting: true }); continue; }
+    const b = baseLimit(c, entries, y), usable = b.base + carry, sp = headSpent(entries, y), spent = sp.marriage + sp.medical + sp.other, unspent = Math.max(0, usable - spent);
+    const toReserve = Math.round(unspent * rp), carryOut = Math.round(unspent * cp);
+    out.push({ y, ...b, carryIn: carry, usable, spent, unspent, moved: toReserve, carryOut }); carry = carryOut;
+  }
+  return out;
+}
+export function yearLimit(c, entries, Y) {
+  const ch = yearChain(c, entries, Y), r = ch.find(x => x.y === Y) || { ...baseLimit(c, entries, Y), carryIn: 0 };
+  return { start: r.start, income: r.income, ip: r.ip, sp: r.sp, base: r.base, carry: r.carryIn || 0, limit: r.base + (r.carryIn || 0), collecting: !!r.collecting };
+}
 export function rollover(c, entries, now) {
-  now = now || new Date(); const Y = now.getFullYear(), y0 = startYear(c) || Y, pct = Math.min(1, Math.max(0, +(c.rolloverPct ?? 0.5)));
-  let moved = 0; const byYear = [];
-  for (let y = y0; y < Y; y++) { const usable = yearLimit(c, entries, y).limit, sp = headSpent(entries, y), spent = sp.marriage + sp.medical + sp.other, unspent = Math.max(0, usable - spent), m = Math.round(unspent * pct); moved += m; byYear.push({ y, usable, spent, unspent, moved: m }); }
-  return { moved, byYear };
+  now = now || new Date(); const Y = now.getFullYear(), byYear = yearChain(c, entries, Y - 1);
+  return { moved: byYear.reduce((a, x) => a + x.moved, 0), byYear };
 }
 // what each head may still spend this year, and the Reserve
 export function fundHeads(c, entries, st, now) {
@@ -391,10 +435,10 @@ export function fundHeads(c, entries, st, now) {
   // the heads together never go past the Help Pool, so the Reserve is never touched
   const tot = heads.reduce((a, h) => a + h.left, 0), pool = Math.max(0, st.pool);
   if (tot > pool) heads.forEach(h => { h.left = Math.floor(h.left * pool / tot / 100) * 100; });
-  return { Y, base, limit: base, start: yl.start, income: yl.income, ip: yl.ip, sp: yl.sp, reserve: st.reserve, reservePct: +c.reservePct || 0.4, reserveShare: st.total > 0 ? Math.round(st.reserve / st.total * 100) : 0, heads, pool: st.pool, spent: sp.marriage + sp.medical + sp.other };
+  return { Y, base, limit: base, collecting: collecting(c, now), helpFrom: helpFrom(c), carry: yl.carry, rp: rollPcts(c).rp, cp: rollPcts(c).cp, start: yl.start, income: yl.income, ip: yl.ip, sp: yl.sp, reserve: st.reserve, reservePct: +c.reservePct || 0.4, reserveShare: st.total > 0 ? Math.round(st.reserve / st.total * 100) : 0, heads, pool: st.pool, spent: sp.marriage + sp.medical + sp.other };
 }
-export const headMsg = (c, entries, st, occ, outside, amt) => { const h = fundHeads(c, entries, st).heads.find(x => x.k === headOf(occ, outside)); return h && amt > h.left ? `The ${h.name.split(' (')[0].toLowerCase()} head has Rs ${h.left.toLocaleString('en-PK')} left this year, so this amount cannot be paid from it. The heads are in Fund settings.` : ''; };
-export const headLeft = (c, entries, st, occ, outside) => (fundHeads(c, entries, st).heads.find(h => h.k === headOf(occ, outside)) || { left: 0 }).left;
+export const headMsg = (c, entries, st, occ, outside, amt) => { if (collecting(c)) return occ === 'death' && !outside ? '' : collectMsg(c); const h = fundHeads(c, entries, st).heads.find(x => x.k === headOf(occ, outside)); return h && amt > h.left ? `The ${h.name.split(' (')[0].toLowerCase()} head has Rs ${h.left.toLocaleString('en-PK')} left this year, so this amount cannot be paid from it. The heads are in Fund settings.` : ''; };
+export const headLeft = (c, entries, st, occ, outside) => collecting(c) ? (occ === 'death' && !outside ? Math.max(0, st.pool) : 0) : (fundHeads(c, entries, st).heads.find(h => h.k === headOf(occ, outside)) || { left: 0 }).left;
 
 export function capFor(c, st, occ, member = true) {
   const o = c.occasions[occ];
@@ -429,8 +473,8 @@ export function eligibility(c, st, person, occ, need, entries, now) {
   const member = !!person?.isMember, f = member ? 1 : +c.nonMemberFactor;
   // marriage and other help cannot touch the protected part of the Help Pool (kept for death and serious medical help)
   const usable = (occ === 'death' || occ === 'medical') ? st.pool : (st.openPool ?? st.pool);
-  const cap = capFor(c, st, occ, member), poolShare = Math.round(o.pct * usable * f);
-  let reason = '', hs = null, onRecord = 0, dues = null;
+  let cap = capFor(c, st, occ, member), poolShare = Math.round(o.pct * usable * f);
+  let reason = '', hs = null, onRecord = 0, dues = null, arrears = 0, arrearsFactor = 1;
   if (!person) reason = 'Choose a family member from the record.';
   else {
     hs = personHelpStats(person, entries, st.Y);
@@ -444,16 +488,65 @@ export function eligibility(c, st, person, occ, need, entries, now) {
     else if (occ === 'marriage' && hs.marriages >= 1) reason = 'Marriage help has already been given to this person.';
     else if (occ === 'death' && hs.deaths >= 1) reason = 'Death help has already been given for this person.';
     else if (hs.householdThisYear >= c.maxHelpsPerHousehold) reason = `This household already received help ${hs.householdThisYear} time(s) this year (limit ${c.maxHelpsPerHousehold}).`;
-    else if (member && dues.overdue.length > +c.maxOverdueMonths) reason = `${dues.overdue.length} months of dues are overdue (limit ${c.maxOverdueMonths}).`;
     else if (usable <= 0) reason = (occ === 'death' || occ === 'medical') ? 'The Help Pool is empty.' : 'Only the protected part of the Help Pool is left (kept for death and serious medical help).';
     else if (st.budget <= 0) reason = 'This year\'s help budget is used up.';
   }
+  // v9.5: unpaid dues lower the limit by itself (officials only see this), never below a non-member's limit plus a little; paid up, it is whole again
+  if (member && dues && dues.overdue.length) {
+    arrears = dues.overdue.length;
+    const floor = Math.min(1, (+c.nonMemberFactor || 0.25) * (1 + (+c.arrearsFloorPlus ?? 0.1)));
+    arrearsFactor = Math.max(floor, 1 - (+c.arrearsCutPct || 0.2) * arrears);
+    cap = Math.floor(cap * arrearsFactor / 1000) * 1000; poolShare = Math.round(poolShare * arrearsFactor);
+  }
   const hl = headLeft(c, entries, st, occ, false);
+  if (!reason && collecting(c, now) && occ !== 'death') reason = collectMsg(c);
   if (!reason && hl <= 0) reason = `The ${HEADS[headOf(occ)].split(' (')[0].toLowerCase()} head has no money left this year.`;
   const max = reason ? 0 : Math.floor(Math.min(cap, poolShare, st.budget, caseCeiling(c, st), hl, need > 0 ? need : cap) / 1000) * 1000;
   const immediate = Math.floor(max * o.immediatePct / 1000) * 1000;
-  return { ok: !reason, reason, member, cap, poolShare, max, immediate, later: max - immediate, onRecord, hs, dues };
+  return { ok: !reason, reason, member, cap, poolShare, max, immediate, later: max - immediate, onRecord, hs, dues, arrears, arrearsFactor, arrearsAmt: dues ? dues.overdueAmt : 0 };
 }
+
+// v9.5: account health, a simple score and a colour. Green: dues up to date. Yellow: 1-2 months overdue or a notice not
+// acted on. Red: 3 or more months overdue. A family qarz with no repayment for 12 months lowers it one step.
+// It is worked out by itself from the ledger, so it changes after every payment, withdrawal and repayment:
+// dues regularity, what was taken out against what was put in, family qarz outstanding and how it is being repaid.
+export function accountHealth(c, person, entries, opts = {}) {
+  if (!person || !person.isMember || person.deathDate) return null;
+  const now = opts.now || new Date(), d = personDues(c, person, entries, now), k = d.overdue.length, yearAgo = isoDate(new Date(now.getTime() - 365 * 864e5));
+  let put = 0, took = 0, borrowed = 0, repaid = 0, repaid12 = 0, reps12 = 0;
+  for (const e of live(entries)) {
+    if (e.personId === person.id && ['monthly', 'registration', 'donation', 'persDonate', 'founderFee', 'votingFee'].includes(e.type)) put += e.amount;
+    if (e.type === 'help' && e.personId === person.id) took += e.amount;
+    if (e.type === 'persWithdraw' && e.personId === person.id && !e.famLoan) took += e.amount;
+    if (e.type === 'persWithdraw' && e.famLoan && e.forPersonId === person.id) { took += e.amount; borrowed += e.amount; }
+    if (e.type === 'famRepayIn' && e.forPersonId === person.id) { repaid += e.amount; if (e.date >= yearAgo) { repaid12 += e.amount; reps12++; } }
+  }
+  const owed = Math.max(0, borrowed - repaid), why = [];
+  // late payments in the last 12 months: a month paid after its due date (even if paid now)
+  let late = 0; const dd = String(Math.min(28, +c.dueDay || 10)).padStart(2, '0');
+  for (const e of live(entries)) if (e.type === 'monthly' && e.personId === person.id && e.date >= yearAgo) for (const m of e.forMonths || []) if (e.date > `${m}-${dd}`) late++;
+  let score = 100;
+  const paused = person.hardship?.until && person.hardship.until >= isoDate(now);   // the Chairman's hardship pause
+  const minus = (v, t) => { if (v > 0 && !(paused && /overdue|late|notice/.test(t))) { score -= v; why.push(`${t} −${v}`); } };
+  if (paused) why.push(`hardship pause until ${person.hardship.until}`);
+  minus(Math.min(60, k * 15), `${k} month(s) overdue`);
+  minus(Math.min(30, late * (+c.healthLatePts || 5)), `${late} late payment(s)`);
+  if (opts.openNotice) minus(5, 'notice not acted on');
+  if (owed > 0) minus(reps12 ? 5 : 20, reps12 ? 'family qarz outstanding' : 'family qarz: no repayment in 12 months');
+  if (took > 3 * Math.max(put, 1) && took > 50000) minus(10, 'took out far more than put in');
+  if (reps12 >= 3 && score < 100) { score += 5; why.push('regular qarz repayments +5'); }
+  // 12 months in a row paid on time bring points back too (so a gift is not the only way)
+  { const paidOn = new Map(); for (const e of live(entries)) if (e.type === 'monthly' && e.personId === person.id) for (const m of e.forMonths || []) paidOn.set(m, e.date);
+    let run = 0; for (const r of d.rows.slice().reverse()) { if (!r.paid) { if (r.m === ymOf(now) && !d.overdue.some(x => x.m === r.m)) continue; break; } const pd = paidOn.get(r.m); if (pd && pd <= `${r.m}-${dd}`) run++; else break; }
+    const add = Math.min(100 - score, Math.floor(run / 12) * (+c.healthStreakPts || 5)); if (add > 0 && k === 0) { score += add; why.push(`${run} months on time +${add}`); } }
+  // a gift to the common fund restores points (never past 100, and never while dues are unpaid)
+  const don = +opts.donated || 0, step = +c.healthDonStep || 500, per = +c.healthDonPts || 5;
+  if (don > 0 && k === 0 && score < 100) { const add = Math.min(100 - score, Math.floor(don / step) * per); if (add > 0) { score += add; why.push(`gifts to the common fund +${add}`); } }
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  const lvl = k >= 3 || score < 45 ? 2 : (score < 75 || k >= 1) ? 1 : 0;
+  return { score, lvl, color: ['green', 'yellow', 'red'][lvl], label: ['Good', 'Needs attention', 'Overdue'][lvl], overdue: k, overdueAmt: d.overdueAmt, put, took, owed, repaid12, late, why };
+}
+function isoDate(d) { return d.toISOString().slice(0, 10); }
 
 // Own personal fund may be used only for these occasions
 export const PERSONAL_OCC = ['medical', 'marriage'];
@@ -485,6 +578,36 @@ export function personTotals(entries, Y) {
 // Close family of a person, worked out from the family record:
 // husband/wife, mother/father, sons/daughters and brothers/sisters.
 // Married children have their own household that points back to the parents' household (parentHouseholdId).
+// v9.5: one generation down only. A parent's support may come from their children's personal funds, but never from a
+// grandchild's: the grandchildren of the person are taken out of any family list.
+export function grandchildrenOf(person, persons, households) {
+  if (!person) return new Set();
+  const nm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(), me = nm(person.fullName);
+  const kids = new Set(), out = new Set();
+  const ownH = households.filter(h => h.parentHouseholdId === person.householdId).map(h => h.id);
+  for (const q of persons) {
+    if (q.id === person.id) continue;
+    const byName = me && (nm(q.fatherHusbandName) === me || nm(q.motherName) === me);
+    const inMyH = q.householdId === person.householdId && ['Head', 'Spouse'].includes(person.relation) && ['Son', 'Daughter'].includes(q.relation);
+    const branchHead = ownH.includes(q.householdId) && q.relation === 'Head';
+    const elderInCare = ['Father', 'Mother'].includes(person.relation) && q.householdId === person.householdId && ['Head', 'Brother', 'Sister'].includes(q.relation);
+    if (byName || inMyH || branchHead || elderInCare) kids.add(q.id);
+  }
+  const kidNames = new Set(persons.filter(q => kids.has(q.id)).map(q => nm(q.fullName)));
+  for (const q of persons) {
+    if (q.id === person.id || kids.has(q.id)) continue;
+    if (kidNames.has(nm(q.fatherHusbandName)) || kidNames.has(nm(q.motherName))) out.add(q.id);
+    if (['Grandson', 'Granddaughter'].includes(q.relation) && (q.householdId === person.householdId || ownH.includes(q.householdId))) out.add(q.id);
+    if (ownH.includes(q.householdId) && ['Son', 'Daughter'].includes(q.relation)) out.add(q.id);
+    if (['Father', 'Mother'].includes(person.relation) && q.householdId === person.householdId && ['Son', 'Daughter'].includes(q.relation)) out.add(q.id);
+  }
+  return out;
+}
+export function familyFor(c, person, persons, households) {
+  const gk = grandchildrenOf(person, persons, households);
+  const list = c.famScope === 'all' ? persons.filter(q => q.id !== person.id && !q.deathDate).map(q => ({ person: q, rel: 'Family' })) : immediateFamily(person, persons, households);
+  return list.filter(f => !gk.has(f.person.id));
+}
 export function immediateFamily(person, persons, households) {
   if (!person) return [];
   const hh = id => households.find(h => h.id === id);
@@ -569,11 +692,11 @@ export const RANKS = [
   { k: 'supporter', en: 'Supporter', ur: 'معاون', badge: '⭐' },
   { k: 'patron', en: 'Patron', ur: 'سرپرست', badge: '🌟' },
   { k: 'advisor', en: 'Advisor', ur: 'مشیر', badge: '💡' },
-  { k: 'council', en: 'Council Member', ur: 'رکنِ شوریٰ', badge: '⚖️' },
+  { k: 'council', en: 'Advisor', ur: 'رکنِ شوریٰ', badge: '⚖️' },
   { k: 'trustee', en: 'Trustee', ur: 'ٹرسٹی', badge: '👑' },
   { k: 'chair', en: 'Chairman', ur: 'چیئرمین', badge: '🛡️' },
 ];
-// each rank has a colour that cannot be mistaken for another: the Chairman red, Trustees gold, Council Members deep orange
+// each rank has a colour that cannot be mistaken for another: the Chairman red, Trustees gold, Advisors deep orange
 export const RANK_COLORS = ['#7a8088', '#1f2328', '#1a73e8', '#00897b', '#7b1fa2', '#e65100', '#a67c00', '#d50000'];
 const OLD_RANK_COLORS = ['#7a8088', '#1f2328', '#1a73e8', '#00897b', '#7b1fa2', '#c2185b', '#b07800', '#0b7a5e'];
 export const CHAT_PRIV = { status: 2, sticker: 3, theme: 3, media: 4, voice: 4, pin: 5, video: 5, announce: 6 };   // the lowest rank that may do it (the Chairman always may)
@@ -602,7 +725,7 @@ export function giftsBetween(entries, from, to, ownerOfPerson) {
   return m;
 }
 // title by yearly gift: 'council' | 'advisor' | ''
-export function yearTitle(c, gave) { const cm = +c.votingFee || 0, ad = +c.advisorYearly || 0; return cm > 0 && gave >= cm ? 'council' : ad > 0 && gave >= ad ? 'advisor' : ''; }
+export function yearTitle(c, gave) { const cm = +c.votingFee || 0; return cm > 0 && gave >= cm ? 'council' : ''; }   // v9.5: one title by yearly gift, the Advisor (gives remarks and votes)
 export function giftsByUser(entries, Y, ownerOfPerson) {
   const m = new Map();
   for (const e of live(entries)) {
@@ -721,7 +844,7 @@ export function yearReport(c, entries, Y) {
     else if (e.type === 'scholarship') { r.scholarships += e.amount; r.scholarCount = (r.scholarCount || 0) + 1; }
     if (e.type === 'persWithdraw') { r.personalOut += e.amount; r.persOutCount = (r.persOutCount || 0) + 1; }
   }
-  { const ro = rollover(c, entries, new Date(Y + 1, 0, 2)).byYear.find(x => x.y === Y); if (ro) { r.usable = ro.usable; r.unspent = ro.unspent; r.toReserve = ro.moved; } }
+  { const ro = rollover(c, entries, new Date(Y + 1, 0, 2)).byYear.find(x => x.y === Y); if (ro) { r.usable = ro.usable; r.carryIn = ro.carryIn; r.unspent = ro.unspent; r.toReserve = ro.moved; r.carryOut = ro.carryOut; } }
   r.open = Math.round(open); r.close = Math.round(close); r.growth = open > 0 ? Math.round((close - open) / open * 1000) / 10 : null;
   r.donors = [...r.donors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
   void E;
@@ -804,8 +927,7 @@ export function loanState(loan, entries, now) {
 /* ---------------- authority of each rank over the common-fund amount on a file ---------------- */
 // rank: 'chair' | 'trustee' | 'council' | 'advisor' | 'member'. Returns the % and the allowed range around the suggestion.
 export function authorityRange(c, rank, suggestion) {
-  if (rank === 'chair') return { pct: null, min: 0, max: Infinity, unlimited: true };
-  const a = c.authority || {}, pct = Math.max(0, Math.min(100, +(a[rank] ?? 0)));
+  const a = c.authority || {}, pct = Math.max(0, Math.min(100, +(a[rank] ?? (rank === 'chair' ? 20 : 0))));
   const s = Math.max(0, +suggestion || 0);
   return { pct, min: Math.ceil(s * (100 - pct) / 100), max: Math.floor(s * (100 + pct) / 100), unlimited: false };
 }
@@ -816,9 +938,9 @@ export function authorityRange(c, rank, suggestion) {
 // When the case's own date is close, every stage is shortened in proportion.
 export const STAGE_ORDER = ['verify', 'advise', 'review', 'vote', 'chair'];
 export function caseTimeline(c, r, nowMs) {
-  const now = nowMs || Date.now(), D = 864e5, sd = { ...DEFAULTS.stageDays, ...(c.stageDays || {}) };
-  const created = toMs(r.createdAt) || now;
-  if (r.occasion === 'death' || (r.occasion === 'medical' && r.urgency === 'icu')) return { urgent: true, why: r.occasion === 'death' ? 'A death: decided at once' : 'Patient in the ICU: decided at once', approveBy: created, days: { verify: 0, advise: 0, review: 0, vote: 0, chair: 0 } };
+  const now = nowMs || Date.now(), D = 864e5, sd = { ...DEFAULTS.stageDays, ...(c.stageDays || {}), advise: 0 };   // v9.5: no separate remarks round
+  const created = Math.max(toMs(r.createdAt) || 0, toMs(r.resentAt) || 0, toMs(r.restartAt) || 0) || now;   // a file sent back starts its time again
+  if (r.occasion === 'death' || (r.occasion === 'medical' && r.urgency === 'icu')) return { urgent: true, why: (r.occasion === 'death' ? 'A death' : 'Patient in the ICU') + ': one verification, then the Chairman, within 24 hours', approveBy: created + D, days: { verify: 0.5, advise: 0, review: 0, vote: 0, chair: 0.5 } };
   let approveBy = 0, why = 'Normal time limits';
   if (r.occasion === 'marriage' && r.eventDate) { approveBy = Date.parse(r.eventDate) - (+c.marriageLeadDays || 75) * D; why = `Wedding on ${r.eventDate}: money approved about ${Math.round((+c.marriageLeadDays || 75) / 30)} months before`; }
   if (r.occasion === 'medical' && r.urgency === 'op' && r.eventDate) { approveBy = Date.parse(r.eventDate) - (+c.opLeadDays || 3) * D; why = `Operation on ${r.eventDate}: money approved ${+c.opLeadDays || 3} days before`; }
@@ -875,7 +997,7 @@ export function integrityCheck(c, entries, persons, households) {
     if (e.no && e.year) { const k = `${e.year}-${e.no}`; if (seen.has(k)) bad(`${e.receiptNo || e.id}: the number ${k} is used twice (also ${seen.get(k)}).`); else seen.set(k, e.receiptNo || e.id); }
     if (e.cancelled) continue;
     const s = split(c, e.type, e.amount);
-    if (Math.round((e.reserve || 0) + (e.pool || 0)) !== Math.round(s.common) && !e.fundId && e.type !== 'monthly') bad(`${e.receiptNo || e.id}: the common-fund share (${(e.reserve || 0) + (e.pool || 0)}) does not match its type (${s.common}).`);
+    if (Math.round((e.reserve || 0) + (e.pool || 0)) !== Math.round(s.common) && !e.fundId && e.type !== 'monthly' && !(e.type === 'bankCharge' && Math.round((e.reserve || 0) + (e.pool || 0)) === -e.amount))   // a bank charge before v9.5 came from the Help Pool bad(`${e.receiptNo || e.id}: the common-fund share (${(e.reserve || 0) + (e.pool || 0)}) does not match its type (${s.common}).`);
     if (Math.round(e.personal || 0) !== Math.round(s.personal) && e.type !== 'monthly') bad(`${e.receiptNo || e.id}: the personal-fund share does not match its type.`);
     if (e.type === 'monthly' && Math.round((e.reserve || 0) + (e.pool || 0) + (e.personal || 0)) !== Math.round(e.amount)) bad(`${e.receiptNo || e.id}: the monthly payment is not fully split between the common and the personal fund.`);
     if (TYPES[e.type]?.person && !e.personId && !['loanOut', 'loanRepay', 'scholarship', 'loanWaive'].includes(e.type)) bad(`${e.receiptNo || e.id}: no family member on a ${TYPES[e.type].label.toLowerCase()}.`);
@@ -961,7 +1083,7 @@ export function arrears(invoices, now) {
 
 // The chart of accounts the statements use (what each ledger type means to an accountant)
 export const CHART = {
-  income: { monthlyShare: 'Monthly contributions: common-fund share', registration: 'Registration fees', founderFee: 'Trustee contributions', votingFee: 'Council Member / Advisor yearly gifts', donation: 'Donations', endowment: 'Donations to the Reserve (endowment)', persDonate: 'Personal savings given to the common fund' },
+  income: { monthlyShare: 'Monthly contributions: common-fund share', registration: 'Registration fees', founderFee: 'Trustee contributions', votingFee: 'Advisor yearly gifts', donation: 'Donations', endowment: 'Donations to the Reserve (endowment)', persDonate: 'Personal savings given to the common fund' },
   spend: { help: 'Family support paid', outside: 'Support outside the family', scholarship: 'Education scholarships', expense: 'Expenses', bankCharge: 'Bank and transfer charges', loanWaive: 'Loans written off' },
 };
 // Year Y statements. Common fund = Reserve + Help Pool + loans receivable (money lent out of the pool still belongs to it).
@@ -1018,11 +1140,11 @@ export function trialBalance(c, entries, transfers, now) {
     if (e.account) held[e.account] = (held[e.account] || 0) + t.cash * a; else unlinked += t.cash * a;
   }
   for (const x of transfers || []) { held[x.from] = (held[x.from] || 0) - x.amount; held[x.to] = (held[x.to] || 0) + x.amount; }
-  const st = { reserve: +c.openingReserve || 0, pool: +c.openingPool || 0, personal: 0, special: 0 };
-  for (const e of E) { const t = TYPES[e.type] || {}; if (e.fundId) { st.special += (t.cash ?? 1) * (+e.amount || 0); continue; } st.reserve += e.reserve || 0; st.pool += e.pool || 0; st.personal += e.personal || 0; }
+  const st = { reserve: +c.openingReserve || 0, pool: +c.openingPool || 0, personal: 0, special: 0, fees: 0 };
+  for (const e of E) { const t = TYPES[e.type] || {}; if (e.fundId) { st.special += (t.cash ?? 1) * (+e.amount || 0); continue; } st.reserve += e.reserve || 0; st.pool += e.pool || 0; st.fees += e.fees || 0; st.personal += e.personal || 0; }
   const assets = Object.values(held).reduce((a, v) => a + v, 0) + unlinked + recv;
-  const funds = st.reserve + st.pool + recv + st.personal + st.special;
-  return { held, unlinked, recv, assets, funds: { reserve: st.reserve, pool: st.pool, loans: recv, personal: st.personal, special: st.special, total: funds }, diff: Math.round(assets - funds) };
+  const funds = st.reserve + st.pool + recv + st.personal + st.special + st.fees;
+  return { held, unlinked, recv, assets, funds: { reserve: st.reserve, pool: st.pool, loans: recv, personal: st.personal, special: st.special, fees: st.fees, total: funds }, diff: Math.round(assets - funds) };
 }
 
 // What every member may see of a year: totals only, and a total that covers fewer than 3 payouts is kept private,

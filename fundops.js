@@ -300,7 +300,7 @@ export function installFundOps(ctx) {
   api.kafalatDue = () => isAdmin() ? kaf().filter(k => runsThisMonth(k) && !paidThisMonth(k) && +k.monthly > 0) : [];
 
   /* ---------- meetings ---------- */
-  const AUD = { all: 'Everyone in the family', council: 'Council (Trustees, Council Members, Advisors)', trustees: 'Trustees only', people: 'Chosen people (private)' };
+  const AUD = { all: 'Everyone in the family', council: 'Council (Trustees, Advisors)', trustees: 'Trustees only', people: 'Chosen people (private)' };
   const meetings = () => { const m = new Map(); for (const x of [...(S.meetAll || []), ...(S.meetMine || []), ...(S.meetCouncil || []), ...(S.meetTrustees || [])]) m.set(x.id, x); return [...m.values()].filter(x => !x.cancelled); };
   const startMs = m => new Date(m.when).getTime() || 0;
   api.upcomingMeetings = () => meetings().filter(m => startMs(m) + (m.mins || 60) * 60000 > Date.now()).sort((a, b) => startMs(a) - startMs(b));
@@ -429,7 +429,7 @@ export function installFundOps(ctx) {
     const loanLine = lr ? (lr.open ? `<div class="info ok-b">🤝 <b>Qarz-e-hasna is open.</b> <span>A loan can be from</span> ${rs(lr.loanMin)} <span>to</span> ${rs(lr.most)} <span>now (the common fund holds</span> ${rs(lr.total)}<span>; it may not go below</span> ${rs(lr.min)}<span>).</span></div>`
       : `<div class="info">🔒 <b>Qarz-e-hasna is closed for now.</b> ${lr.why === 'below' ? `<span>Loans open only while the common fund holds at least</span> ${rs(lr.min)}<span>. Now it holds</span> ${rs(lr.total)}.` : `<span>The common fund is above</span> ${rs(lr.min)}<span>, but there is not enough free money for the smallest loan of</span> ${rs(lr.loanMin)}<span> without touching the part kept for death and medical help.</span>`}</div>`)
       : `<div class="info">🤝 <span>A loan is possible only while the common fund holds at least</span> ${rs(c.loanFundMin)}<span>, from</span> ${rs(c.loanMin)} <span>to</span> ${rs(c.loanMax)}. <span>The Chairman checks this when you apply.</span></div>`;
-    return `<div class="head"><h2>🎓 Loans and scholarships</h2><div class="row" style="gap:6px"><button class="pri" data-act="pgNew" data-k="loan">+ Apply for qarz-e-hasna</button><button class="pri" data-act="pgNew" data-k="scholar">+ Apply for a scholarship</button>${superAdmin() ? '<button class="danger" data-act="emgNew">🚨 Emergency release</button>' : ''}</div></div>
+    return `<div class="head"><h2>🎓 Loans and scholarships</h2><div class="row" style="gap:6px"><button class="pri" data-act="pgNew" data-k="loan">+ Apply for qarz-e-hasna</button><button class="pri" data-act="pgNew" data-k="scholar">+ Apply for a scholarship</button>${superAdmin() ? '' : ''}</div></div>
       <p class="sm mute" style="margin-top:0">Qarz-e-hasna is an interest-free loan from the common fund, paid back in easy monthly instalments, so the money keeps helping the next family. A scholarship helps a bright or deserving child with fees and books, with a reward for good results. Both run only as far as the fund allows: help at a death or a medical emergency always comes first.</p>
       ${loanLine}
       ${pr ? `<div class="kpis"><div><span>Free for scholarships this month</span><b class="num">${num(pr.room)}</b></div><div><span>Kept for death and medical help</span><b class="num">${num(pr.keep)}</b></div><div><span>Used this month</span><b class="num">${num(pr.monthUsed)}</b></div></div>` : ''}
@@ -451,6 +451,7 @@ export function installFundOps(ctx) {
     const k = f.dataset.k, c = cfg(), err = $('#pgErr'), pid = $('#pgP').value, amt = Math.round(+$('#pgA').value || 0), why = $('#pgW').value.trim();
     const people = isAdmin() ? S.persons : official() ? (S.cInfo?.persons || []) : ctx.myPersons(), p = people.find(x => x.id === pid);
     if (!p) return err.textContent = 'Choose the person.'; if (!why) return err.textContent = 'Write what it is for.';
+    if (L.collecting(c)) return err.textContent = L.collectMsg(c);
     if (k === 'loan' && (amt < +c.loanMin || amt > +c.loanMax)) return err.textContent = `A loan is from ${rs(c.loanMin)} to ${rs(c.loanMax)}.`;
     if (k === 'scholar' && (amt <= 0 || amt > +c.scholarMax)) return err.textContent = `A scholarship is up to ${rs(c.scholarMax)} a year.`;
     const gu = k === 'loan' ? (S.pubDir?.list || []).find(u => u.uid === $('#pgG').value) : null; if (k === 'loan' && !gu) return err.textContent = 'Choose a guarantor (zamin): a member who stands with you for the instalments.';
@@ -460,10 +461,9 @@ export function installFundOps(ctx) {
   };
   ACT.pgRec = async t => { const v = window.prompt('Your recommendation for the Chairman:', ''); if (!v) return; try { await dbApi.update('programs', t.dataset.id, { putUp: { by: uid(), name: S.me?.name || '', title: roleLabel(S.me), note: v.slice(0, 500), at: Date.now() } }); toast('Recommended to the Chairman.'); } catch (e) { toast(friendly(e)); } };
   const payProgram = async (g, amount, what) => {
-    const fee = Math.max(0, Math.round(+window.prompt('Bank or transfer charge for this payment (Rs, 0 if none):', '0') || 0));
+    const fee = Math.max(0, Math.round(+window.prompt('Transfer charge, taken from this payout (Rs):', String(L.payoutFeeFor(cfg(), g.method || 'bank', amount))) || 0));
     const id = `${g.kind === 'loan' ? 'loan' : 'sch'}-${g.id}-${what}`;
-    await addEntry({ id, type: g.kind === 'loan' ? 'loanOut' : 'scholarship', amount, personId: g.personId, programId: g.id, loanId: g.kind === 'loan' ? g.id : '', account: g.method || '', note: `${g.kind === 'loan' ? 'Qarz-e-hasna' : 'Scholarship ' + what}: ${g.personName}` });
-    if (fee) await addEntry({ id: id + '-fee', type: 'bankCharge', category: 'bank', amount: fee, account: g.method || '', note: `Transfer charge: ${g.personName}` });
+    await addEntry({ id, type: g.kind === 'loan' ? 'loanOut' : 'scholarship', amount, personId: g.personId, programId: g.id, loanId: g.kind === 'loan' ? g.id : '', account: g.method || '', ...(fee ? { payFee: Math.min(fee, amount) } : {}), note: `${g.kind === 'loan' ? 'Qarz-e-hasna' : 'Scholarship ' + what}: ${g.personName}` });
   };
   ACT.pgOk = async t => {
     const g = progs().find(x => x.id === t.dataset.id); if (!g) return; const c = cfg();
@@ -537,10 +537,10 @@ export function installFundOps(ctx) {
   api.emgList = emgList;
   ACT.emgNew = t => {
     const pre = t?.dataset?.o || '';   // v9.3: the Death help button opens it with Death and the usual amount filled in
-    const c = cfg(), people = S.persons.filter(p => !p.deathDate || p.deathDate >= today().slice(0, 8) + '01').sort((a, b) => a.fullName < b.fullName ? -1 : 1);
+    const prep = t?.dataset?.p || '', c = cfg(), people = S.persons.filter(p => p.id === prep || !p.deathDate || p.deathDate >= today().slice(0, 8) + '01').sort((a, b) => a.fullName < b.fullName ? -1 : 1);
     openDialog(`<form data-form="emg" class="dlg" style="padding:0"><div class="dh"><h3>🚨 Emergency release</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
       <p class="sm mute" style="margin-top:0">For a death, an accident or a medical emergency when the officials cannot be reached: you release the money at once, with no verification, recommendation or vote. The usual emergency amount is ${rs(c.emergencyLimit)}; above it you are only warned. Your reason is kept on the record and every official is told straight after.</p>
-      <div class="fs">${field('emP', 'Family member', `<select id="emP">${opt('', '— choose —')}${people.map(p => opt(p.id, p.fullName)).join('')}</select>`)}${field('emO', 'What happened', `<select id="emO">${Object.entries(EMG).map(([k, l]) => opt(k, l, pre)).join('')}</select>`)}${field('emA', `Amount (Rs; usual up to ${num(c.emergencyLimit)})`, inp('emA', pre === 'death' && +c.emergencyLimit > 0 ? c.emergencyLimit : '', 'type="number" min="1"'))}${field('emM', 'Paid by', accSel('emM', 'jazzcash'))}${field('emF', 'Bank or transfer charge (Rs)', inp('emF', '0', 'type="number" min="0"'))}</div>
+      <div class="fs">${field('emP', 'Family member', `<select id="emP">${opt('', '— choose —')}${people.map(p => opt(p.id, p.fullName, prep)).join('')}</select>`)}${field('emO', 'What happened', `<select id="emO">${Object.entries(EMG).map(([k, l]) => opt(k, l, pre)).join('')}</select>`)}${field('emA', `Amount (Rs; usual up to ${num(c.emergencyLimit)})`, inp('emA', pre === 'death' && +c.emergencyLimit > 0 ? c.emergencyLimit : '', 'type="number" min="1"'))}${field('emM', 'Paid by', accSel('emM', 'jazzcash'))}${field('emF', 'Transfer charge, taken from the payout (Rs)', inp('emF', String(L.payoutFeeFor(c, 'jazzcash', 0)), 'type="number" min="0"'))}</div>
       ${field('emN', "Chairman's remarks (required)", '<textarea id="emN" maxlength="500" rows="2"></textarea>')}
       <p class="err" id="emErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="danger">Release now</button></div></form>`);
   };
@@ -548,15 +548,15 @@ export function installFundOps(ctx) {
     const c = cfg(), err = $('#emErr'), p = personById($('#emP').value), amt = Math.round(+$('#emA').value || 0), note = $('#emN').value.trim(), occ = $('#emO').value, fee = Math.max(0, Math.round(+$('#emF').value || 0));
     if (!p) return err.textContent = 'Choose the family member.'; if (!note) return err.textContent = 'Write your remarks.';
     if (!(amt > 0)) return err.textContent = 'Write the amount.'; const over = +c.emergencyLimit > 0 && amt > +c.emergencyLimit;
-    const st = L.fundState(c, S.entries); if (amt + fee > st.pool) return err.textContent = `The Help Pool holds only ${rs(st.pool)}. To pay more, first move money from the Reserve (with the Trustees' approval).`;
-    { const hm = L.headMsg(c, S.entries, st, occ === 'accident' ? 'medical' : occ, false, amt + fee); if (hm) return err.textContent = hm; }
-    if (amt + fee > L.caseCeiling(c, st)) return err.textContent = `No single case can take more than ${rs(L.caseCeiling(c, st))} (${Math.round((c.caseMaxPct ?? 0.2) * 100)}% of the Help Pool), so the fund can still meet the next emergency. The % is in Fund settings.`;
+    if (fee >= amt) return err.textContent = 'The transfer charge cannot be more than the payout.';
+    const st = L.fundState(c, S.entries); if (amt > st.pool) return err.textContent = `The Help Pool holds only ${rs(st.pool)}. To pay more, first move money from the Reserve (with the Trustees' approval).`;
+    { const hm = L.headMsg(c, S.entries, st, occ === 'accident' ? 'medical' : occ, false, amt); if (hm) return err.textContent = hm; }
+    if (amt > L.caseCeiling(c, st)) return err.textContent = `No single case can take more than ${rs(L.caseCeiling(c, st))} (${Math.round((c.caseMaxPct ?? 0.2) * 100)}% of the Help Pool), so the fund can still meet the next emergency. The % is in Fund settings.`;
     if (over && !window.confirm(`This is above the usual emergency amount of ${rs(c.emergencyLimit)}. Release ${rs(amt)} anyway? It is marked on the record.`)) return;
     if (!window.confirm(`Release ${rs(amt)} for ${p.fullName} now?`)) return;
     const id = newId('emergencies');
     try {
-      await addEntry({ id: 'emg-' + id, type: 'help', occasion: occ === 'accident' ? 'medical' : occ, amount: amt, personId: p.id, account: $('#emM').value || '', fastTrack: true, note: `Emergency release (${EMG[occ]})${over ? ', above the usual amount' : ''}${X().isChairFamily?.(p) ? ", Chairman's own case" : ''}: ${note.slice(0, 200)}` });
-      if (fee) await addEntry({ id: 'emg-' + id + '-fee', type: 'bankCharge', category: 'bank', amount: fee, account: $('#emM').value || '', note: `Transfer charge: emergency ${p.fullName}` });
+      await addEntry({ id: 'emg-' + id, type: 'help', occasion: occ === 'accident' ? 'medical' : occ, amount: amt, ...(fee ? { payFee: fee } : {}), personId: p.id, account: $('#emM').value || '', fastTrack: true, note: `Emergency release (${EMG[occ]})${over ? ', above the usual amount' : ''}${X().isChairFamily?.(p) ? ", Chairman's own case" : ''}: ${note.slice(0, 200)}` });
       await dbApi.set('emergencies', id, { personId: p.id, personName: p.fullName, occasion: occ, amount: amt, fee, method: $('#emM').value || '', note: note.slice(0, 500), by: uid(), byName: S.me?.name || '', at: now(), overLimit: over, chairOwn: !!X().isChairFamily?.(p) });
       for (const u of S.users.filter(u => u.status === 'approved' && u.uid !== uid() && (u.founder || u.role === 'admin' || (u.voting && !u.lapsed) || u.advisor))) X().notify?.(u.uid, '🚨 Emergency release', `The Chairman released ${rs(amt)} for ${p.fullName} (${EMG[occ]})${over ? ', above the usual emergency amount' : ''}${X().isChairFamily?.(p) ? ". This is the Chairman's own family case" : ''}: ${note.slice(0, 120)}`, 'info', `emg-${id}-${u.uid}`);
       closeDialog(); toast('Released and recorded.'); render();

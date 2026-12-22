@@ -1,4 +1,4 @@
-// My Desk: one place for all the work of everyone with authority in the fund: the Chairman, Trustees, Council Members,
+// My Desk: one place for all the work of everyone with authority in the fund: the Chairman, Trustees,
 // Advisors and Verification Officers. Every queue they are responsible for is gathered into one list, sorted by urgency
 // and by the time each item is due: files to verify, recommend, vote on or decide; payments to verify; new members;
 // loans, scholarships and waivers; kafalat; spending proposals; appeals; Qurbani differences; and the office's own
@@ -37,7 +37,7 @@ export function installDesk(ctx) {
     // the Chairman's queues
     if (isAdmin()) {
       for (const p of (S.payments || []).filter(x => x.status === 'pending')) add({ k: 'payment', id: p.id, title: `${L.PAY_KINDS[p.kind] || 'Payment'}: ${p.name || ''}`, sub: `${L.PAY_METHODS[p.method] || ''}${p.txnId ? ' · ' + p.txnId : ''}`, amount: p.amount, due: L.toMs(p.createdAt) + 2 * D, act: 'openPayment', btn: 'Verify' });
-      for (const u of (S.users || []).filter(x => x.status === 'pending')) add({ k: 'member', id: u.uid, title: `New account: ${u.name || ''}`, sub: u.email || '', due: L.toMs(u.createdAt) + 3 * D, go: 'users', btn: 'Review' });
+      for (const u of (S.users || []).filter(x => x.status === 'pending')) add({ k: 'member', id: u.uid, title: `New account: ${u.name || ''}`, sub: u.email || '', due: (L.toMs(u.createdAt) || Date.now()) + 3 * D, go: 'users', btn: 'Review' });
       for (const k of (X().kafalatDue?.() || [])) add({ k: 'kafalat', id: k.id, title: `Kafalat stipend: ${k.name || ''}`, sub: 'This month\'s stipend is due', amount: k.monthly, due: Date.now() + 5 * D, go: 'kafalat', btn: 'Pay' });
       for (const e of (X().claimsForChair?.() || [])) add({ k: 'expense', id: e.id, title: `Expense claim: ${e.name || ''}`, sub: e.status === 'approved' ? 'Approved: pay it back' : 'Waiting for your approval', amount: e.amount, due: L.toMs(e.at) + 7 * D, go: 'expenses', btn: e.status === 'approved' ? 'Pay back' : 'Decide' });
       for (const s of X().qurbaniOpenDiffs?.() || []) add(s);
@@ -75,11 +75,11 @@ export function installDesk(ctx) {
   api.deskCount = () => api.hasDesk() ? queue().filter(x => x.k !== 'meeting').length : 0;
 
   /* ---------- the view ---------- */
-  const left = ms => { const d = ms - Date.now(), a = Math.abs(d), t = a >= D ? `${Math.round(a / D)}d` : a >= H ? `${Math.round(a / H)}h` : `${Math.max(1, Math.round(a / 6e4))}m`; return d < 0 ? `Overdue ${t}` : `Due in ${t}`; };
+  const left = ms => { if (!(ms > 1e12)) return ''; const d = ms - Date.now(), a = Math.abs(d), t = a >= D ? `${Math.round(a / D)}d` : a >= H ? `${Math.round(a / H)}h` : `${Math.max(1, Math.round(a / 6e4))}m`; return d < 0 ? `Overdue ${t}` : `Due in ${t}`; };
   const chip = x => x.urgent ? `<span class="chip bad">${icon('alert', 13)} Urgent</span>` : x.due ? `<span class="chip ${x.due < Date.now() ? 'bad' : x.due - Date.now() < D ? 'warn' : ''}">${icon('clock', 13)} ${left(x.due)}</span>` : '';
   const match = (x, q) => !q || `${x.title} ${x.sub} ${x.no || ''}`.toLowerCase().includes(q);
   VIEWS.desk = () => {
-    if (!api.hasDesk()) return '<div class="card"><p class="mute">My Desk is for the Chairman, Trustees, Council Members, Advisors and Verification Officers.</p></div>';
+    if (!api.hasDesk()) return '<div class="card"><p class="mute">My Desk is for the Chairman, Trustees, Advisors and Verification Officers.</p></div>';
     const all = queue(), q = DK.q.trim().toLowerCase();
     const list = all.filter(x => match(x, q) && (DK.f === 'all' || (DK.f === 'urgent' ? x.urgent : DK.f === 'overdue' ? x.due && x.due < Date.now() && x.k !== 'meeting' : GROUP[x.k] === DK.f)));
     const work = all.filter(x => x.k !== 'meeting'), dueToday = work.filter(x => x.urgent || (x.due && x.due - Date.now() < D)).length, overdue = work.filter(x => x.due && x.due < Date.now()).length;
@@ -101,7 +101,7 @@ export function installDesk(ctx) {
       ${propCard()}
       ${X().workCards ? `<details class="card dk-files"${DK.files ? ' open' : ''}><summary data-act="dkFiles"><b>${icon('folder', 16)} All files, votes and polls</b> <span class="xs mute">every family's file with its stage</span></summary>${DK.files ? X().workCards() : ''}</details>` : ''}
       <p class="xs mute dk-keys">${icon('help', 13)} Keyboard: <kbd>/</kbd> search · <kbd>j</kbd> <kbd>k</kbd> move · <kbd>Enter</kbd> open</p>
-    </section>`;
+    ${ctx.X?.().healthDesk?.() || ''}</section>`;
   };
   ACT.dkF = t => { DK.f = t.dataset.f; DK.sel = 0; render(); };
   ACT.dkGo = t => { const h = t.dataset.h; if (h) location.hash = h; };
@@ -140,7 +140,7 @@ export function installDesk(ctx) {
     openDialog(`<form data-form="propNew" class="dlg" style="padding:0"><div class="dh"><h3>New proposal</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
       ${field('ppT', 'Title', inp('ppT', '', 'maxlength="150"'))}<div class="fs">${field('ppK', 'Kind', `<select id="ppK">${Object.entries(PK).map(([k, l]) => opt(k, l)).join('')}</select>`)}${field('ppA', 'Amount, if any (Rs)', inp('ppA', '', 'type="number" min="0"'))}</div>
       ${field('ppX', 'What you propose and why', '<textarea id="ppX" maxlength="3000" rows="6"></textarea>')}
-      <p class="xs mute">The officials give their opinion, the Chairman can put it to a vote of the Trustees and Council Members, and the Chairman decides.</p><p class="err" id="ppErr"></p>
+      <p class="xs mute">The officials give their opinion, the Chairman can put it to a vote of the Trustees and Advisors, and the Chairman decides.</p><p class="err" id="ppErr"></p>
       <div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send to the office</button></div></form>`);
   };
   FORM.propNew = async () => {
@@ -173,7 +173,7 @@ export function installDesk(ctx) {
     catch (e) { toast(friendly(e)); }
   };
   ACT.propVote = async t => {
-    const p = props().find(x => x.id === t.dataset.id); if (!p || !window.confirm('Put this proposal to a vote of the Trustees and Council Members?')) return;
+    const p = props().find(x => x.id === t.dataset.id); if (!p || !window.confirm('Put this proposal to a vote of the Trustees and Advisors?')) return;
     try { await dbApi.update('proposals', p.id, { status: 'vote', voteAt: now() }); for (const u of (S.users || []).filter(u => u.status === 'approved' && (u.founder || (u.voting && !u.lapsed)) && u.uid !== uid())) X().notify?.(u.uid, `Your vote is needed: ${p.title}`, 'Open My Desk to vote on the proposal.', 'poll', `pv-${p.id}-${u.uid}`); closeDialog(); toast('The vote is open.'); }
     catch (e) { toast(friendly(e)); }
   };

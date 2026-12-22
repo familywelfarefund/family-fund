@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 //    at the first sign-in (skippable, replayable from Rules & help). It is an animation, not a filmed video. The narration
 //    uses the phone's own Urdu voice when the phone has one; the Chairman can put an MP3 named intro-voice.mp3 next to
 //    index.html, or give a link to his own audio or video (YouTube or a video file) in the intro settings.
-//  - Tours: a short guide for each role (member, Advisor, Council Member, Trustee, Chairman): why the fund exists, how
+//  - Tours: a short guide for each role (member, Advisor, Advisor, Trustee, Chairman): why the fund exists, how
 //    they benefit, what powers they have and where each thing is. Shown after the intro, replayable from Rules & help.
 const SCENES = [
   // v9.3: what the fund is and why it was made, first
@@ -47,8 +47,8 @@ const OFFICIAL = [
 const ROLE = {
   member: { t: ['Welcome to the family fund', 'خاندانی فنڈ میں خوش آمدید'], s: MEMBER },
   advisor: { t: ['Welcome, Advisor', 'خوش آمدید، مشیر'], s: [...WHY, T('As an Advisor you see the whole fund and give your opinion on every support file. Your word guides the voters and the Chairman.', 'بطور مشیر آپ پورا فنڈ دیکھتے ہیں اور ہر امدادی فائل پر اپنی رائے دیتے ہیں۔ آپ کی رائے ووٹرز اور چیئرمین کی رہنمائی کرتی ہے۔', 'council', '🧭'), ...OFFICIAL, ...MEMBER.slice(2)] },
-  council: { t: ['Welcome, Council Member', 'خوش آمدید، رکنِ شوریٰ'], s: [...WHY, T('As a Council Member you see the whole fund and vote on support from the common fund, one vote each.', 'بطور رکنِ شوریٰ آپ پورا فنڈ دیکھتے ہیں اور مشترکہ فنڈ سے مدد پر ووٹ دیتے ہیں، ہر ایک کا ایک ووٹ۔', 'council', '🗳️'), ...OFFICIAL, ...MEMBER.slice(2)] },
-  trustee: { t: ['Welcome, Trustee', 'خوش آمدید، ٹرسٹی'], s: [...WHY, T('As a Trustee, for life, you vote on every support file, give your opinion on appeals, and guard the fund together with the Chairman.', 'بطور ٹرسٹی، تاحیات، آپ ہر امدادی فائل پر ووٹ دیتے ہیں، اپیلوں پر رائے دیتے ہیں اور چیئرمین کے ساتھ فنڈ کی حفاظت کرتے ہیں۔', 'council', '👑'), T('Appeals: read each member\'s appeal and write your opinion; the Chairman decides.', 'اپیلیں: ہر رکن کی اپیل پڑھیں اور اپنی رائے لکھیں؛ فیصلہ چیئرمین کرتا ہے۔', 'appeals', '⚖️'), ...OFFICIAL, ...MEMBER.slice(2)] },
+  council: { t: ['Welcome, Advisor', 'خوش آمدید، رکنِ شوریٰ'], s: [...WHY, T('As an Advisor you see the whole fund and vote on support from the common fund, one vote each.', 'بطور رکنِ شوریٰ آپ پورا فنڈ دیکھتے ہیں اور مشترکہ فنڈ سے مدد پر ووٹ دیتے ہیں، ہر ایک کا ایک ووٹ۔', 'council', '🗳️'), ...OFFICIAL, ...MEMBER.slice(2)] },
+  trustee: { t: ['Welcome, Trustee', 'خوش آمدید، ٹرسٹی'], s: [...WHY, T('As a Trustee, you vote on every support file, give your opinion on appeals, and guard the fund together with the Chairman.', 'بطور ٹرسٹی، آپ ہر امدادی فائل پر ووٹ دیتے ہیں، اپیلوں پر رائے دیتے ہیں اور چیئرمین کے ساتھ فنڈ کی حفاظت کرتے ہیں۔', 'council', '👑'), T('Appeals: read each member\'s appeal and write your opinion; the Chairman decides.', 'اپیلیں: ہر رکن کی اپیل پڑھیں اور اپنی رائے لکھیں؛ فیصلہ چیئرمین کرتا ہے۔', 'appeals', '⚖️'), ...OFFICIAL, ...MEMBER.slice(2)] },
   chair: { t: ['Your office, Chairman', 'چیئرمین، آپ کا دفتر'], s: [
     T('Dashboard: everything that needs you today, in one place: payments to verify, files, loans, kafalat payouts and reminders.', 'ڈیش بورڈ: آج جو کچھ آپ کا منتظر ہے، ایک جگہ: تصدیق طلب ادائیگیاں، فائلیں، قرضے، کفالت کی ادائیگیاں اور یاد دہانیاں۔', 'dashboard', '📊'),
     T('Payments: check each payment in your JazzCash, Easypaisa or bank app, then verify it. Receipts are made by themselves.', 'ادائیگیاں: ہر ادائیگی اپنی جاز کیش، ایزی پیسہ یا بینک ایپ میں دیکھیں، پھر تصدیق کریں۔ رسیدیں خود بن جاتی ہیں۔', 'payments', '💳'),

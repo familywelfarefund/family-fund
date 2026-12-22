@@ -4,6 +4,7 @@ export function installFamily(ctx) {
   const { L, S, VIEWS, AFTER, ACT, FORM, dbApi, now, newId, $, $$, esc, rs, num, opt, field, inp, fdate, fdt, toast, friendly, openDialog, closeDialog, avatar,
     cfg, uid, isAdmin, superAdmin, isCouncil, userName, personById, render, schedule, LANG } = ctx;
   const X = ctx.X, OCC = L.OCC;
+  const personalOf = p => (p && p.id ? ctx.personalOf(p) : 0);
   const api = {};
   const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
 
@@ -79,7 +80,10 @@ export function installFamily(ctx) {
     const donors = (r.donors || []).map(([k, a]) => [userName(k) || k, a]);
     return `<div class="card yr print-area"><div class="head"><h3>Yearly report ${Y}</h3><button class="sm" data-act="print">Print / PDF</button></div>
       <div class="kpis"><div><span>Common fund on 1 January</span><b class="num">${num(r.open)}</b></div><div><span>Common fund on 31 December</span><b class="num">${num(r.close)}</b></div><div><span>Growth</span><b class="num ${r.growth > 0 ? 'ok' : ''}">${r.growth === null ? '—' : r.growth + '%'}</b></div><div><span>Help given</span><b class="num">${r.helped === null ? 'Private' : num(r.helped)}</b><span class="xs">${r.helpCount} <span>cases</span></span></div></div>
-      <div class="scroll" style="margin-top:10px"><table><tr><th>Money in</th><th></th></tr><tr><td>Monthly contributions</td><td>${num(r.monthly)}</td></tr><tr><td>Of which to the common fund</td><td>${num(r.monthlyCommon)}</td></tr><tr><td>Fees (registration, Trustee, Council Member)</td><td>${num(r.fees)}</td></tr><tr><td>Donations</td><td>${num(r.donations)}</td></tr>${r.loansBack ? `<tr><td>Qarz-e-hasna repaid</td><td>${num(r.loansBack)}</td></tr>` : ''}<tr><th>Money out</th><th></th></tr>${Object.keys(OCC).map(k => `<tr><td>${OCC[k]} (${r.byOcc?.[k]?.n || 0} <span>cases</span>)</td><td>${r.byOcc?.[k]?.amt === undefined ? '' : num(r.byOcc[k].amt)}</td></tr>`).join('')}${r.byOcc && Object.values(r.byOcc).some(v => v.amt === undefined) ? `<tr><td colspan="2" class="xs mute">Who received how much is kept private; only the officials and the Trustees see it.</td></tr>` : ''}<tr><td>Expenses and bank charges</td><td>${num(r.expenses)}</td></tr>${r.loansOut || r.priv?.loansOut ? `<tr><td>Qarz-e-hasna given</td><td>${r.loansOut === null ? 'Private' : num(r.loansOut)}</td></tr>` : ''}${r.scholarships || r.priv?.scholarships ? `<tr><td>Education scholarships</td><td>${r.scholarships === null ? 'Private' : num(r.scholarships)}</td></tr>` : ''}${r.loansWaived || r.priv?.loansWaived ? `<tr><td>Qarz-e-hasna waived (already counted when given)</td><td>${r.loansWaived === null ? 'Private' : num(r.loansWaived)}</td></tr>` : ''}<tr><td>Paid from personal funds</td><td>${r.personalOut === null ? 'Private' : num(r.personalOut)}</td></tr><tr><td>Special and Qurbani funds (in / out)</td><td>${num(r.special?.inn || 0)} / ${num(r.special?.out || 0)}</td></tr></table></div>
+      <div class="scroll" style="margin-top:10px"><table><tr><th>Money in</th><th></th></tr><tr><td>Monthly contributions</td><td>${num(r.monthly)}</td></tr><tr><td>Of which to the common fund</td><td>${num(r.monthlyCommon)}</td></tr><tr><td>Fees (registration, Trustee, Advisor)</td><td>${num(r.fees)}</td></tr><tr><td>Donations</td><td>${num(r.donations)}</td></tr>${r.loansBack ? `<tr><td>Qarz-e-hasna repaid</td><td>${num(r.loansBack)}</td></tr>` : ''}<tr><th>Money out</th><th></th></tr>${Object.keys(OCC).map(k => `<tr><td>${OCC[k]} (${r.byOcc?.[k]?.n || 0} <span>cases</span>)</td><td>${r.byOcc?.[k]?.amt === undefined ? '' : num(r.byOcc[k].amt)}</td></tr>`).join('')}${r.byOcc && Object.values(r.byOcc).some(v => v.amt === undefined) ? `<tr><td colspan="2" class="xs mute">Who received how much is kept private; only the officials and the Trustees see it.</td></tr>` : ''}<tr><td>Expenses and bank charges</td><td>${num(r.expenses)}</td></tr>${r.loansOut || r.priv?.loansOut ? `<tr><td>Qarz-e-hasna given</td><td>${r.loansOut === null ? 'Private' : num(r.loansOut)}</td></tr>` : ''}${r.scholarships || r.priv?.scholarships ? `<tr><td>Education scholarships</td><td>${r.scholarships === null ? 'Private' : num(r.scholarships)}</td></tr>` : ''}${r.loansWaived || r.priv?.loansWaived ? `<tr><td>Qarz-e-hasna waived (already counted when given)</td><td>${r.loansWaived === null ? 'Private' : num(r.loansWaived)}</td></tr>` : ''}<tr><td>Paid from personal funds</td><td>${r.personalOut === null ? 'Private' : num(r.personalOut)}</td></tr><tr><td>Special and Qurbani funds (in / out)</td><td>${num(r.special?.inn || 0)} / ${num(r.special?.out || 0)}</td></tr></table></div>
+      ${r.usable ? `<div class="scroll" style="margin-top:10px"><table><tr><th>Yearly limit and what was left</th><th></th></tr><tr><td>Limit for the year</td><td>${num(r.usable)}</td></tr>${r.carryIn ? `<tr><td>Of which left over from the year before</td><td>${num(r.carryIn)}</td></tr>` : ''}<tr><td>Not spent</td><td>${num(r.unspent || 0)}</td></tr><tr><td>Moved to the Reserve</td><td>${num(r.toReserve || 0)}</td></tr><tr><td>Added to next year's limit</td><td>${num(r.carryOut || 0)}</td></tr></table></div>` : ''}
+      ${Object.keys(r.byOcc || {}).length ? `<div class="scroll" style="margin-top:10px"><table><tr><th>People helped (no names)</th><th></th></tr>${Object.entries(r.byOcc).map(([k, v]) => `<tr><td>${esc(OCC[k] || k)}</td><td>${num(v.n)}</td></tr>`).join('')}<tr><td><b>All</b></td><td><b>${num(Object.values(r.byOcc).reduce((a, v) => a + (v.n || 0), 0))}</b></td></tr></table></div>` : ''}
+      ${r.toReserve || r.carryOut ? `<p class="sm" style="margin:8px 0 0"><span>At the year end</span> ${num(r.toReserve || 0)} <span>went to the Reserve and</span> ${num(r.carryOut || 0)} <span>to next year's limit.</span></p>` : ''}
       ${donors.length ? `<p class="sm" style="margin:10px 0 4px"><b>JazakAllah to the biggest donors</b></p><div class="xs">${donors.map(([n, a]) => `${esc(n)} ${num(a)}`).join(' · ')}</div>` : ''}</div>`;
   };
   // members: the fund report (everyone can see how the fund is doing; this builds trust)
@@ -154,18 +158,51 @@ export function installFamily(ctx) {
 
   // family tree: households branch from their parents' household, with pictures
   function treeView() {
-    const admin = isAdmin(), tr = admin ? { households: S.households.map(h => ({ id: h.id, name: h.name, parent: h.parentHouseholdId || '' })), persons: S.persons.map(p => ({ id: p.id, name: p.fullName, rel: p.relation, h: p.householdId, dead: !!p.deathDate, u: p.userUid || '' })) } : S.pubTree;
+    const admin = isAdmin(), tr = admin ? { households: S.households.map(h => ({ id: h.id, name: h.name, parent: h.parentHouseholdId || '' })), persons: S.persons.map(p => ({ id: p.id, name: p.fullName, rel: p.relation, h: p.householdId, dead: !!p.deathDate, u: p.userUid || '', m: !!p.isMember, s: p.memberSince || '', fn: p.fatherHusbandName || '', mn: p.motherName || '' })) } : S.pubTree;
+    TREE.tr = tr;
     if (!tr || tr.off) return `<div class="card"><h2>Family tree</h2><p class="mute">${tr?.off ? 'The Chairman has not shared the family tree.' : 'The family tree is prepared by the Chairman app and will appear here soon.'}</p></div>`;
     const ORDER = ['Head', 'Spouse', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Grandson', 'Granddaughter'];
     const card = h => {
       const ps = tr.persons.filter(p => p.h === h.id).sort((a, b) => ((ORDER.indexOf(a.rel) + 99) % 99) - ((ORDER.indexOf(b.rel) + 99) % 99));
       const kids = tr.households.filter(k => k.parent === h.id);
-      return `<li><div class="tnode"><div class="tname">${esc(h.name)}</div><div class="tpeople">${ps.map(p => `<span class="tp${p.dead ? ' dead' : ''}" title="${esc(p.rel || '')}">${avatar(p.u ? { uid: p.u, name: p.name } : { personId: p.id, name: p.name }, 40)}<span class="xs">${esc(p.name.split(' ')[0])}</span><span class="xs mute">${esc(p.rel || '')}</span></span>`).join('')}</div></div>${kids.length ? `<ul>${kids.map(card).join('')}</ul>` : ''}</li>`;
+      const hhBal = admin ? ps.reduce((a, p) => { const x = personById(p.id); return a + (x ? personalOf(x) : 0); }, 0) : 0;
+      return `<li><div class="tnode"><div class="tname">${esc(h.name)}${admin ? ` <span class="tbal num">${num(hhBal)}</span> <button class="sm" data-act="famLedger" data-h="${esc(h.id)}" aria-label="Family ledger">📒</button>` : ''}</div><div class="tpeople">${ps.map(p => `<span class="tp tap${p.dead ? ' dead' : ''}" data-act="treeP" data-id="${esc(p.id)}" role="button" tabindex="0" title="${esc(p.rel || '')}">${avatar(p.u ? { uid: p.u, name: p.name } : { personId: p.id, name: p.name }, 40)}<span class="xs">${esc(p.name.split(' ')[0])}</span><span class="xs mute">${esc(p.rel || '')}</span>${X().healthBadge?.(p.id) || ''}${admin ? `<span class="xs num tbal">${num(personalOf(personById(p.id) || {}))}</span>` : p.m ? '<span class="xs ok">●</span>' : ''}</span>`).join('')}</div></div>${kids.length ? `<ul>${kids.map(card).join('')}</ul>` : ''}</li>`;
     };
     const roots = tr.households.filter(h => !h.parent || !tr.households.some(x => x.id === h.parent));
-    return `<h2 style="margin-bottom:6px">Family tree</h2><p class="mute sm" style="margin-top:0">Each box is a household. Married sons and daughters start their own household, shown below their parents.</p>
+    const nMem = tr.persons.filter(p => p.m && !p.dead).length;
+    return `<h2 style="margin-bottom:6px">Family tree</h2><p class="mute sm" style="margin-top:0">${tr.households.length} <span>households</span> · ${tr.persons.filter(p => !p.dead).length} <span>people</span> · ${nMem} <span>members</span>. ${admin ? '<span>Tap a person to see their balance and ledger.</span>' : '<span>Tap a person to see who they are.</span>'}</p>
       <div class="card scroll"><ul class="tree2">${roots.map(card).join('') || '<li class="mute">No households yet.</li>'}</ul></div>`;
   }
+
+  // v9.5: who is who. Members see names, relations, parents and since when; only the Chairman sees money and CNIC.
+  const TREE = { tr: null };
+  ACT.treeP = t => {
+    const tr = TREE.tr || {}, p = (tr.persons || []).find(x => x.id === t.dataset.id); if (!p) return;
+    const hh = (tr.households || []).find(h => h.id === p.h), nm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const find = n => n ? (tr.persons || []).find(x => x.id !== p.id && nm(x.name) === nm(n)) : null;
+    const fa = find(p.fn), mo = find(p.mn), kids = (tr.persons || []).filter(x => x.id !== p.id && (nm(x.fn) === nm(p.name) || nm(x.mn) === nm(p.name)));
+    const link = x => x ? `<a href="#" data-act="treeP" data-id="${esc(x.id)}">${esc(x.name)}</a> <span class="mute xs">${esc(((tr.households || []).find(h => h.id === x.h) || {}).name || '')}</span>` : '';
+    const admin = isAdmin(), full = admin ? personById(p.id) : null;
+    let money = '';
+    if (full) {
+      const E = L.personDues ? L.personDues(cfg(), full, X().allEntries ? X().allEntries() : S.entries, new Date()) : null;
+      money = `<div class="kpis" style="margin-top:12px"><div><span>Personal fund</span><b class="num">${num(personalOf(full))}</b></div><div><span>Given to the common fund</span><b class="num">${num(E ? E.commonGiven : 0)}</b></div><div><span>Unpaid dues</span><b class="num">${num(E ? E.unpaidAmt : 0)}</b></div></div>
+        <div class="kv sm" style="color:inherit;margin-top:10px"><span>CNIC / B-Form</span><span class="num">${esc(full.idNumber || '—')}</span><span>Login</span><span>${full.userUid ? 'Own login' : 'Looked after by the household'}</span></div>
+        <div class="row" style="margin-top:10px"><button class="sm" data-act="famLedger" data-h="${esc(p.h)}">📒 Family ledger</button><button class="sm" data-act="hardship" data-id="${esc(p.id)}">${full.hardship?.until >= L.todayISO() ? '⏸ Paused until ' + esc(fdate(full.hardship.until)) + ': end' : '⏸ Hardship pause'}</button><a class="btn sm" href="#statement" data-act="close">Statement</a></div>`;
+    }
+    openDialog(`<div class="dh"><h3>${esc(p.name)}</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+      <div class="kv sm" style="color:inherit"><span>Relation</span><span>${esc(p.rel || '—')}</span><span>Household</span><span>${esc(hh?.name || '—')}</span><span>Father</span><span>${fa ? link(fa) : esc(p.fn || '—')}</span><span>Mother</span><span>${mo ? link(mo) : esc(p.mn || '—')}</span>${kids.length ? `<span>Children</span><span>${kids.map(link).join('<br>')}</span>` : ''}<span>Member</span><span>${p.dead ? 'Passed away' : p.m ? 'Since ' + esc(fdate(p.s) || '—') : 'Not a member yet'}</span></div>${money}`);
+  };
+
+  // v9.5: hardship pause (job loss, illness): notices and score cuts stop for a set number of months; the reason is kept
+  ACT.hardship = async t => {
+    const p = personById(t.dataset.id); if (!p || !isAdmin()) return;
+    if (p.hardship?.until >= L.todayISO()) { if (!window.confirm(`End the hardship pause for ${p.fullName}?`)) return; try { await dbApi.update('persons', p.id, { hardship: { ...p.hardship, until: L.todayISO(), endedAt: Date.now() } }); toast('Pause ended.'); closeDialog(); } catch (e) { toast(friendly(e)); } return; }
+    const m = Math.round(+window.prompt(`How many months to pause notices and score cuts for ${p.fullName}?`, '3') || 0); if (!(m > 0 && m <= 24)) return;
+    const why = (window.prompt('The reason (kept on the record), e.g. lost job, illness:', '') || '').trim(); if (why.length < 4) return toast('Write the reason.');
+    const until = new Date(); until.setMonth(until.getMonth() + m);
+    try { await dbApi.update('persons', p.id, { hardship: { until: until.toISOString().slice(0, 10), months: m, reason: why.slice(0, 200), by: uid(), at: Date.now() }, updatedAt: now() }); toast(`Paused for ${m} month(s).`); closeDialog(); } catch (e) { toast(friendly(e)); }
+  };
 
   // calendar: Ramzan sehri / iftar and Pakistan's holidays
   const CY = { y: new Date().getFullYear() };
@@ -202,18 +239,21 @@ export function installFamily(ctx) {
      ${S.me?.founder || S.me?.voting ? '<p class="mute xs">Write your own line and your place in the family under Settings › Account.</p>' : ''}`;
   };
 
-  /* ---------- Home: extra cards (weather, coming up, dua, yearly gift for Trustees and Council Members, new device) ---------- */
+  /* ---------- Home: extra cards (weather, coming up, dua, yearly gift for Trustees and Advisors, new device) ---------- */
   const baseHome = VIEWS.home;
   VIEWS.home = () => {
     const ev = (S.pubEvents?.list || []).filter(e => e.inDays <= 7).slice(0, 4), [ar, ro, en, ur] = api.dua(), th = api.thought();
     const c = cfg(), me = S.me;
     let gift = '';
-    // yearly gift for Council Members and Advisors (Trustees are titled for life; they only see a gentle line in their rights)
-    if (!superAdmin() && !me.founder && c.councilYearlyOn !== false && (me.title || me.voting || me.advisor)) {
+    // yearly gift for Advisors (Trustees are titled for life; they only see a gentle line in their rights)
+    if (!superAdmin() && me.founder) { const gave = X().giftsThisYear?.(uid(), ctx.allEntries()) || 0, need = +c.founderFee || 0; if (need && gave < need) gift = `<div class="banner"><b>Yearly Trustee contribution:</b> <span>Given this year:</span> ${rs(gave)} / ${rs(need)}. <span>Still to give by 31 December:</span> ${rs(need - gave)}. <button class="sm pri" data-act="payNew" data-kind="donation">Give now</button></div>`; }
+    else if (!superAdmin() && !me.founder && c.councilYearlyOn !== false && (me.title || me.voting || me.advisor)) {
       const gave = X().giftsThisYear?.(uid(), ctx.allEntries()) || 0, t = me.title === 'council' || (me.voting && !me.advisor) ? 'council' : 'advisor', need = t === 'council' ? +c.votingFee || 0 : +c.advisorYearly || 0;
-      if (need && gave < need) gift = `<div class="banner"><b>Yearly gift:</b> <span>Given this year:</span> ${rs(gave)} / ${rs(need)}. <span>Still to give by 31 December:</span> ${rs(need - gave)}. <span>${t === 'council' ? 'This keeps your Council Member title and vote next year.' : 'This keeps your Advisor title next year.'}</span> <a href="#pay">Donate</a></div>`;
+      if (need && gave < need) gift = `<div class="banner"><b>Yearly gift:</b> <span>Given this year:</span> ${rs(gave)} / ${rs(need)}. <span>Still to give by 31 December:</span> ${rs(need - gave)}. <span>${t === 'council' ? 'This keeps your Advisor title and vote next year.' : 'This keeps your Advisor title next year.'}</span> <a href="#pay">Donate</a></div>`;
     }
-    const offer = api.trusteeCard() + (X().successionCard?.() || '');
+    const offer = (L.collecting(c) ? `<div class="banner"><b>${esc(String(L.startYear(c) || ''))}: the year of collecting.</b> <span>${esc(L.collectMsg(c))}</span></div>` : '') + api.trusteeCard() + (X().successionCard?.() || '') + (X().deathCard?.() || '') + (X().fcCard?.() || '') + (X().famLoanCard?.() || '') + (X().auditCard?.() || '');
+    const noticeTop = (X().noticeCard?.() || '') + (X().healthCard?.() || '');
+    const wallHtml = X().funderWall?.() || '';
     const rz = (() => { const r = L.ramadanDays(new Date().getFullYear(), c.calendar?.ramzanShift || 0).find(x => x.date === L.todayISO()); if (!r) return ''; const t = wx?.lat ? L.sunTimes(r.date, wx.lat, wx.lng, wx.tz) : null; return `<div class="card ramzan"><h3>🌙 Ramzan, roza ${r.day}</h3>${t ? `<div class="kpis"><div><span>Sehri ends</span><b class="num">${t.sehri}</b></div><div><span>Iftar</span><b class="num">${t.iftar}</b></div></div>` : '<p class="sm">Choose your city in Settings › Weather for sehri and iftar times.</p>'}</div>`; })();
     const qa = [['#pay', '💵', 'Pay', 'Monthly, donation, Qurbani'], ['#family', '👨‍👩‍👧', 'My family', 'Add or edit your people'], ['#requests', '🤝', 'Withdraw', 'For a marriage, medical or a death'], ['#board', '📰', 'Family news', 'Births, weddings, calendar'], ['', '📲', 'Invite to the app', 'Send the link on WhatsApp']];
     const council = ctx.isCouncil() && !ctx.isAdmin(), founder = !!me.founder, adv = council && !founder && !!me.advisor && !ctx.canVote(), waiting = council ? (X().councilWaiting?.() || 0) : 0;
@@ -221,19 +261,19 @@ export function installFamily(ctx) {
     const cqa = council ? [['#council', roomIc, roomName, waiting ? `${waiting} decision(s) waiting for you` : 'Fund overview and decisions', 'gold'], ['', '🤝', 'Offer support to a family member', 'For someone who has not asked', 'gold', 'newRequest'], ['#polls', '🗳️', 'Votes and polls', adv ? 'See the family\'s polls' : 'Your vote counts', 'gold']] : [];
     const card = ([h, ic, t, sub, cls, act]) => { const inner = `<span class="qi" aria-hidden="true">${ic}</span><span class="qt"><b>${t}</b><small>${sub}</small></span>`; return h ? `<a class="qc ${cls || ''}" href="${h}">${inner}</a>` : `<button type="button" class="qc ${cls || ''}" data-act="${act || 'invite'}">${inner}</button>`; };
     const roleName = founder ? L.TRUSTEE_TITLE.en : adv ? L.ADVISOR_TITLE.en : L.VOTER_TITLE.en;
-    const rights = council ? `<div class="card"><h3>${founder ? 'Your rights as a Trustee' : adv ? 'Your rights as an Advisor' : 'Your rights as a Council Member'}</h3><div class="rights">
+    const rights = council ? `<div class="card"><h3>${founder ? 'Your rights as a Trustee' : adv ? 'Your rights as an Advisor' : 'Your rights as an Advisor'}</h3><div class="rights">
       <div><b class="ok">✓ You can</b><ul>
        ${adv ? `<li>💡 <span>Give your remarks first on every family support case at your desk, with an amount if you wish.</span></li>` : !founder && !cfg().councilVotes ? `<li>⚖️ <span>Give your advice and an amount on every family support case at your desk, within your limit, or return it to the member with remarks.</span></li>` : `<li>🗳️ <span>${cfg().voteAll !== false ? 'Vote first on every family support request, on the amount from the common fund (not on the person\'s own withdrawal).' : `Vote first on support from the common fund above ${rs(cfg().voteAbove)}.`} Each voter gives a vote, an amount and an opinion. The amount the voters decide goes forward for the decision.</span></li>`}
        <li>🤝 <a href="#" data-act="newRequest">Offer support to any family member</a></li>
        <li>📊 <a href="#council">See the whole fund: family funds, ledger, all requests, yearly report</a></li>
        ${adv ? '' : `<li>🗳️ <a href="#polls">Vote in the family's polls</a></li>
        <li>💐 <a href="#board">Share marriage and death news</a></li>`}
-       ${founder ? '<li>📷 <span>Send pictures and voice messages in the family chat</span></li><li>👑 <span>Stay a Trustee for life, even in a year without a gift</span></li>' : `<li>⭐ <span>Keep this title by giving ${rs(adv ? cfg().advisorYearly : cfg().votingFee)} to the common fund every year</span></li>`}
+       ${founder ? '<li>📷 <span>Send pictures and voice messages in the family chat</span></li>' : `<li>⭐ <span>Keep this title by giving ${rs(adv ? cfg().advisorYearly : cfg().votingFee)} to the common fund every year</span></li>`}
       </ul></div>
       </div></div>` : '';
     const hero = me.status === 'approved' ? `<div class="hero${council ? (founder ? ' gold' : ' ameen') : ''}"><div><div class="hx">Assalam-o-Alaikum, ${esc((me.name || '').split(' ')[0])}</div><div class="hs">${esc(L.fmtDT(Date.now(), { noZone: true }))}</div>${council ? `<div class="rb">${roomIc} ${esc(roleName)}</div>` : ''}</div>${council && waiting ? `<a class="hv" href="#council" style="color:#fff;text-decoration:none"><span>Waiting for your vote</span><b class="num">${waiting}</b></a>` : ''}</div>
      <div class="qa">${[...cqa, ...qa].map(card).join('')}</div>${rights}` : '';
-    return `${hero}${offer}${X().newDeviceBanner?.() || ''}${X().backupBanner?.() || ''}${gift}${baseHome()}
+    return `${hero}${noticeTop}${offer}${X().newDeviceBanner?.() || ''}${X().backupBanner?.() || ''}${gift}${baseHome()}${wallHtml}
      <div class="grid" style="margin-top:0">${rz}${wxCard()}
       <div class="card dua"><h3>Dua of the day</h3><p class="ar" lang="ar" dir="rtl">${esc(ar)}</p><p class="sm" style="margin:4px 0"><i>${esc(ro)}</i></p><p class="sm mute" style="margin:0">${LANG === 'ur' ? esc(ur) : esc(en)}</p><p class="xs mute" style="margin:8px 0 0">💬 ${esc(LANG === 'ur' ? th[2] : th[0])}</p></div>
       ${ev.length ? `<div class="card"><h3>Coming up in the family</h3>${ev.map(e => `<div class="li"><span aria-hidden="true">${e.kind === 'birthday' ? '🎂' : '💐'}</span><div class="t">${esc(e.name)}<div class="mute xs">${e.inDays === 0 ? 'today' : e.inDays === 1 ? 'tomorrow' : esc(fdate('2000-' + e.md).slice(0, 6))}</div></div></div>`).join('')}<a href="#board" class="sm">Family news</a></div>` : ''}
@@ -252,16 +292,16 @@ export function installFamily(ctx) {
     const UR = LANG === 'ur';
     const when = o.started ? `<b class="num">${o.daysLeft}</b> <span>${UR ? 'دن باقی' : o.daysLeft === 1 ? 'day left' : 'days left'}</span>` : `<span>Starts on</span> <b><span>${esc(fdate(o.from))}</span></b>`;
     const mine = forAdmin ? `<p class="sm" style="margin:6px 0 0"><span>${UR ? 'اس پیشکش سے اب تک نئے ٹرسٹیز:' : 'New Trustees from this offer so far:'}</span> <b class="num">${o.count || 0}</b></p>`
-      : me.founder ? `<p class="sm" style="margin:6px 0 0">👑 <b>${UR ? 'آپ تاحیات ٹرسٹی ہیں۔' : 'You are a Trustee for life.'}</b> <span>${UR ? 'خاندان کو اس پیشکش کے بارے میں بتائیں۔' : 'Tell the family about this offer.'}</span></p>`
+      : me.founder ? `<p class="sm" style="margin:6px 0 0">👑 <b>${UR ? 'آپ ٹرسٹی ہیں۔' : 'You are a Trustee.'}</b> <span>${UR ? 'خاندان کو اس پیشکش کے بارے میں بتائیں۔' : 'Tell the family about this offer.'}</span></p>`
       : `<div class="bar" style="margin-top:8px" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><p class="sm" style="margin:6px 0 0"><span>${UR ? 'اس پیشکش میں مشترکہ فنڈ کو آپ کے عطیات:' : 'Your gifts to the common fund in this offer:'}</span> ${rs(o.gave || 0)} / ${rs(o.amount)}${o.gave < o.amount ? ` · <span>${UR ? 'ابھی دینا ہے:' : 'Still to give:'}</span> ${rs(o.amount - o.gave)}` : ''}</p><div class="row" style="margin-top:8px"><a class="btn pri" href="#pay">${UR ? 'مشترکہ فنڈ میں دیں' : 'Give to the common fund'}</a></div>`;
-    return `<div class="card offer"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="xs mute">📌 ${UR ? 'اعلان' : 'Announcement'}</div><h3 style="margin:2px 0">👑 ${UR ? 'تاحیات ٹرسٹی بنیں' : 'Become a Trustee for life'}</h3></div><div class="cd">${when}</div></div>
-      <p class="sm" style="margin:6px 0 0">${UR ? `جو بھی <span>${esc(fdate(o.from))}</span> سے <span>${esc(fdate(o.last))}</span> تک مشترکہ فنڈ میں کل ${rs(o.amount)} دے، وہ تاحیات ٹرسٹی بن جاتا ہے، چاہے کسی سال کچھ نہ دے سکے۔ رقم پوری ہوتے ہی عہدہ خود مل جاتا ہے۔` : `Whoever gives ${rs(o.amount)} in total to the common fund between <span>${esc(fdate(o.from))}</span> and <span>${esc(fdate(o.last))}</span> becomes a Trustee for life, even in a year without a gift. The title is given by itself when the amount is reached.`}</p>${mine}</div>`;
+    return `<div class="card offer"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="xs mute">📌 ${UR ? 'بانی ارکان کے لیے خاص موقع' : 'Founder members: a special offer'}</div><h3 style="margin:2px 0">👑 ${UR ? `${rs(o.amount)} دیں، ٹرسٹی بنیں` : `Give ${rs(o.amount)}. Become a Trustee.`}</h3></div><div class="cd">${when}</div></div>
+      <p class="sm" style="margin:6px 0 0">${UR ? `<span>${esc(fdate(o.last))}</span> تک مشترکہ فنڈ میں سالانہ ${rs(o.amount)} دیں اور ٹرسٹی بنیں: خاندان کی مدد کے فیصلوں میں آپ کی آواز، آپ کا ووٹ۔` : `Give ${rs(o.amount)} a year to the common fund by <span>${esc(fdate(o.last))}</span> and become a Trustee: your voice and your vote in the family's support decisions.`}</p>${mine}${!forAdmin && !me.founder && o.started ? `<div class="row" style="margin-top:8px"><button class="pri sm" data-act="payNew" data-kind="founder">${UR ? 'ٹرسٹی بنیں' : 'Become a Trustee'}</button></div>` : ''}</div>`;
   };
   /* ---------- News ticker: headlines that scroll along the top, like a TV news strip ---------- */
   const tickItems = () => {
     const out = [], o = X().trusteeOffer?.(), today = L.todayISO(), t0 = Date.now();
     const UR = LANG === 'ur';
-    if (o && !o.over) out.push(['📢', UR ? (o.started ? `ٹرسٹی کی پیشکش: <span>${esc(fdate(o.last))}</span> تک مشترکہ فنڈ میں ${rs(o.amount)} دیں اور تاحیات ٹرسٹی بنیں۔ <b class="num">${o.daysLeft}</b> دن باقی` : `ٹرسٹی کی پیشکش <span>${esc(fdate(o.from))}</span> سے: مشترکہ فنڈ میں ${rs(o.amount)} دیں اور تاحیات ٹرسٹی بنیں۔`) : o.started ? `Trustee offer: give ${rs(o.amount)} to the common fund by <span>${esc(fdate(o.last))}</span> and be a Trustee for life. <b class="num">${o.daysLeft}</b> ${o.daysLeft === 1 ? 'day left' : 'days left'}` : `Trustee offer starts on <span>${esc(fdate(o.from))}</span>: give ${rs(o.amount)} to the common fund and be a Trustee for life.`]);
+    if (o && !o.over) out.push(['📢', UR ? (o.started ? `ٹرسٹی کی پیشکش: <span>${esc(fdate(o.last))}</span> تک مشترکہ فنڈ میں ${rs(o.amount)} دیں اور ٹرسٹی بنیں۔ <b class="num">${o.daysLeft}</b> دن باقی` : `ٹرسٹی کی پیشکش <span>${esc(fdate(o.from))}</span> سے: مشترکہ فنڈ میں ${rs(o.amount)} دیں اور ٹرسٹی بنیں۔`) : o.started ? `Trustee offer: give ${rs(o.amount)} to the common fund by <span>${esc(fdate(o.last))}</span> and become a Trustee. <b class="num">${o.daysLeft}</b> ${o.daysLeft === 1 ? 'day left' : 'days left'}` : `Trustee offer starts on <span>${esc(fdate(o.from))}</span>: give ${rs(o.amount)} to the common fund and become a Trustee.`]);
     const pins = [];
     for (const p of (S.board || []).slice().sort((a, b) => L.toMs(b.at) - L.toMs(a.at))) {
       const age = (t0 - L.toMs(p.at)) / 864e5;

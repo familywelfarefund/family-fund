@@ -81,6 +81,7 @@ export const dbApi = {
   setSub: (coll, id, sub, sid, data) => setDoc(doc(db, coll, id, sub, sid), data),
   // v9.3 chat clean-up: when a chat message should delete itself, and the oldest messages before a time
   expireIn: days => Timestamp.fromMillis(Date.now() + days * 864e5),
+  tsAt: ms => Timestamp.fromMillis(ms),
   olderThan: async (coll, ms, n) => (await getDocs(query(collection(db, coll), where('createdAt', '<', Timestamp.fromMillis(ms)), orderBy('createdAt'), limit(n)))).docs.map(d => ({ id: d.id, ...d.data() })),
   all: async coll => (await getDocs(collection(db, coll))).docs.map(d => ({ id: d.id, ...d.data() })),
   // several writes that succeed or fail together: ops = [{op:'set'|'update'|'delete', coll, id, data}]
