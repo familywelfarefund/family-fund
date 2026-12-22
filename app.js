@@ -102,7 +102,11 @@ function friendly(e) {
     'permission-denied': 'You do not have permission for this.',
     'unavailable': 'No internet connection. Your change will be saved when you are back online.',
   };
-  return m[c] || 'Something went wrong. Please try again.';
+  if (m[c]) return m[c];
+  // v9.5: say what failed, so a problem can be found (the Chairman can send this line)
+  try { console.error(e); } catch (x) {}
+  const why = String(e?.message || e || '').replace(/\s+/g, ' ').slice(0, 160);
+  return 'Something went wrong. Please try again.' + (c || why ? ` (${[c, why].filter(Boolean).join(': ')})` : '');
 }
 async function busy(btn, fn) {
   if (btn) btn.disabled = true;
