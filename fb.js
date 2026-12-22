@@ -6,7 +6,7 @@ import {
   GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithCredential, reauthenticateWithPopup,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
-  initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, CACHE_SIZE_UNLIMITED, getDocsFromCache, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where,
   onSnapshot, writeBatch, runTransaction, serverTimestamp, getDocs, orderBy, limit, terminate, clearIndexedDbPersistence, Timestamp,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { firebaseConfig, APP_CHECK_SITE_KEY } from './firebase-config.js';
@@ -20,7 +20,8 @@ if (APP_CHECK_SITE_KEY) {
   } catch (e) { console.error('App Check could not start', e); }
 }
 const auth = getAuth(app);
-const db = initializeFirestore(app, { localCache: persistentLocalCache() });
+// v9.5: the copy on this device is kept in full (no size limit) and shared by open tabs, so the app can read only what is new
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: CACHE_SIZE_UNLIMITED }) });
 
 export const now = () => serverTimestamp();
 export const newId = coll => doc(collection(db, coll)).id;
@@ -59,7 +60,60 @@ export const authApi = {
 };
 
 const ref = (coll, id) => doc(db, coll, id);
+
+// v9.5: the free plan allows 50,000 reads a day. A big collection (the ledger, payments, notifications) is read in full only
+// once a week; in between the app takes the copy kept on this device and asks Firebase only for what changed since.
+// key: a name for this device's note; eq: [field, value] or null; fields: time fields that change when a record is made or
+// changed; o.since: only records after this time; o.gen: a number that forces a full read when it changes.
+const DSYNC_DAYS = 7;
+const dsMs = v => !v ? 0 : typeof v === 'number' ? v : typeof v.toMillis === 'function' ? v.toMillis() : typeof v.seconds === 'number' ? v.seconds * 1000 : 0;
+function listenDelta(key, coll, eq, fields, onData, onError, o = {}) {
+  const lk = 'dsync:' + key, margin = o.margin || 15 * 60e3, since = +o.since || 0, gen = String(o.gen || ''), map = new Map(), unsubs = [];
+  let stopped = false, full = 0, mode = 'full';
+  const cond = () => [...(eq ? [where(eq[0], '==', eq[1])] : []), ...(since ? [where(fields[0], '>', Timestamp.fromMillis(since))] : [])];
+  const base = () => query(collection(db, coll), ...cond());
+  let meta = null; try { meta = JSON.parse(localStorage.getItem(lk) || 'null'); } catch (e) {}
+  const save = () => { try { localStorage.setItem(lk, JSON.stringify({ v: 1, full, n: map.size, since, gen })); } catch (e) {} };
+  const emit = () => { if (!stopped) onData([...map.values()]); };
+  const put = d => map.set(d.id, { id: d.id, ...d.data() });
+  const fullListen = () => {
+    mode = 'full';
+    // includeMetadataChanges: the moment Firebase confirms the copy is complete comes without new data
+    unsubs.push(onSnapshot(base(), { includeMetadataChanges: true }, s => {
+      map.clear(); s.docs.forEach(put); emit();
+      if (!s.metadata.fromCache) { full = Date.now(); save(); }
+    }, onError));
+  };
+  const top = () => { let t = 0; for (const d of map.values()) for (const f of fields) t = Math.max(t, dsMs(d[f])); return t; };
+  (async () => {
+    let ok = meta && meta.v === 1 && meta.since === since && meta.gen === gen && Date.now() - (+meta.full || 0) < DSYNC_DAYS * 864e5;
+    if (ok) {
+      try { const s = await getDocsFromCache(base()); s.docs.forEach(put); if (map.size < (+meta.n || 0) || !map.size) ok = false; } catch (e) { ok = false; }
+    }
+    if (stopped) return;
+    if (!ok) { map.clear(); return fullListen(); }
+    full = +meta.full; mode = 'delta'; emit();
+    const T = Math.max(since, top() - margin);
+    for (const f of fields) {
+      const q = query(collection(db, coll), ...(eq ? [where(eq[0], '==', eq[1])] : []), where(f, '>', Timestamp.fromMillis(T)));
+      unsubs.push(onSnapshot(q, s => {
+        for (const ch of s.docChanges()) { if (ch.type === 'removed') map.delete(ch.doc.id); else put(ch.doc); }
+        emit(); save();
+      }, e => {
+        // an index is missing (or the query is refused): fall back to reading the whole collection, as before
+        if (mode !== 'delta' || stopped) return; mode = 'full';
+        unsubs.splice(0).forEach(u => { try { u(); } catch (x) {} }); map.clear();
+        if (e?.code === 'failed-precondition' || e?.code === 'invalid-argument' || e?.code === 'permission-denied') fullListen(); else onError?.(e);
+      }));
+    }
+  })();
+  return () => { stopped = true; unsubs.splice(0).forEach(u => { try { u(); } catch (x) {} }); };
+}
+// forget every device note, so the next start reads everything once (after the test data is cleared, for example)
+function resetDelta() { try { for (const k of Object.keys(localStorage)) if (k.startsWith('dsync:')) localStorage.removeItem(k); } catch (e) {} }
+
 export const dbApi = {
+  listenDelta, resetDelta,
   get: async (coll, id) => { const s = await getDoc(ref(coll, id)); return s.exists() ? { id: s.id, ...s.data() } : null; },
   set: (coll, id, data) => setDoc(ref(coll, id), data),
   merge: (coll, id, data) => setDoc(ref(coll, id), data, { merge: true }),

@@ -61,9 +61,11 @@ export function install(ctx) {
 
   /* ---------- admin background jobs: reminders, published numbers, fund transfer at 18 ---------- */
   const autoDone = new Set(); let lastSig = '', timer = 0;
+  // v9.5: a notice already in the Chairman's list is not looked up again (each look-up is a read)
+  const noteKnown = id => isAdmin() && (S.notes || []).some(n => n.id === id);
   async function autoNotify() {
     const c = cfg(), d = new Date(), cur = L.ymOf(d), day = d.getDate();
-    const once = async (id, to, title, body, kind) => { if (autoDone.has(id)) return; autoDone.add(id); if (!(await dbApi.get('notifications', id))) await api.notify(to, title, body, kind, id); };
+    const once = async (id, to, title, body, kind) => { if (autoDone.has(id)) return; autoDone.add(id); if (noteKnown(id)) return; if (!(await dbApi.get('notifications', id))) await api.notify(to, title, body, kind, id); };
     if (/^\d{4}-\d{2}$/.test(c.invoiceStart || '') && cur < c.invoiceStart) return;   // v9.3: nothing is due before the launch month
     await once(`m1-${cur}`, 'all', `Monthly contribution for ${L.fmtMonth(cur)}`, `Dues for ${L.fmtMonth(cur)} must be paid by the ${c.dueDay}th. Pay under Pay › Monthly contribution and attach your receipt.`, 'due');
     // v9.3: a reminder three days before the due date to everyone whose share for this month is not paid yet
@@ -94,7 +96,7 @@ export function install(ctx) {
     const cut = new Date(Date.now() - 30 * dayMs).toISOString().slice(0, 10);
     for (const x of bigDonations().filter(x => x.date >= cut)) {
       const id = 'don-' + x.id; if (autoDone.has(id)) continue; autoDone.add(id);
-      if (!(await dbApi.get('notifications', id))) await api.notify('all', 'Donation to the common fund', `${donorOf(x)} donated ${rs(x.amount)} to the common fund on ${fdate(x.date)}. JazakAllah!`, 'donation', id);
+      if (noteKnown(id)) continue; if (!(await dbApi.get('notifications', id))) await api.notify('all', 'Donation to the common fund', `${donorOf(x)} donated ${rs(x.amount)} to the common fund on ${fdate(x.date)}. JazakAllah!`, 'donation', id);
     }
   }
   async function syncPublic() {
@@ -627,6 +629,7 @@ export function install(ctx) {
       ${m.kind === 'audio' ? `<audio controls preload="none" src="${esc(m.audio)}"></audio>${m.dur ? `<div class="xs mute">${m.dur}s</div>` : ''}` : m.kind === 'image' ? `<img src="${esc(m.image)}" alt="Picture from ${esc(m.name || '')}" style="max-width:100%;border-radius:10px">` : `<div>${esc(m.text).replace(/\n/g, '<br>')}</div>`}</div>`;
   };
   VIEWS.chat = () => {
+    S.wantChat?.();   // v9.5: the full chat is loaded only when it is opened
     const pics = isAdmin() || S.me.founder;
     return `<h2 style="margin-bottom:12px">Family chat</h2><div class="card chat"><div id="chatList" class="chatlist">${S.chat.map(chatHtml).join('') || '<p class="mute" id="chatEmpty">No messages yet. Say salam!</p>'}</div>
      <form data-form="chat" class="chatbar"><input id="chText" placeholder="Write a message" maxlength="1000" autocomplete="off" aria-label="Message"><button type="button" id="micBtn" data-act="chatMic" aria-label="Record a voice message">🎤</button>${pics ? '<label class="btn" title="Send a picture" style="min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;margin:0">📷<input type="file" id="chImg" accept="image/*" hidden></label>' : ''}<button class="pri">Send</button></form>

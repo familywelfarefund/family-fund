@@ -174,6 +174,7 @@ export function installChat(ctx) {
   }
   let drawnRank = -1;
   VIEWS.chat = () => {
+    S.wantChat?.();   // v9.5: the full chat is loaded only when it is opened
     drawnRank = myRank();
     if (cur !== 'group' && !conv(cur)) { cur = 'group'; }
     listenDm();

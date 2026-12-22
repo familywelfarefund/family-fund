@@ -229,10 +229,15 @@ function startData(role, key) {
   stopData(); S.dataKey = key; if (!role) return;
   const sub = (...a) => S.dataUnsub.push(dbApi.listen(...a));
   const me = uid();
+  // v9.5: big collections are read in full once a week; in between only what changed (the free plan allows 50,000 reads a day)
+  const dgen = (() => { try { return localStorage.getItem('dgen') || ''; } catch (e) { return ''; } })();
+  const dsub = (key, coll, eq, fields, set, o = {}) => S.dataUnsub.push(dbApi.listenDelta ? dbApi.listenDelta(me + ':' + key, coll, eq, fields, set, fail, { gen: dgen, ...o }) : dbApi.listen(coll, eq?.[0] || null, eq?.[1] || null, set, fail));
   S.dataUnsub.push(dbApi.listenDoc('config', 'main', d => { S.cfgRaw = d; L.setTimeMode(cfg().timeMode); schedule(); }, fail));
   sub('specialFunds', null, null, d => { S.funds = d; schedule(); }, fail);
   sub('polls', null, null, d => { S.polls = d; X.watchVotes?.(); schedule(); }, fail);
-  S.dataUnsub.push(dbApi.listenLast('chat', 150, d => { S.chat = d.slice().reverse().filter(L.chatFresh); schedule(); }, fail));
+  // v9.5: the last 30 messages until the chat is opened (then 150), so opening the app reads little
+  { let cu = null, n = 0; const go = k => { if (k <= n) return; n = k; const old = cu; cu = dbApi.listenLast('chat', k, d => { S.chat = d.slice().reverse().filter(L.chatFresh); schedule(); }, fail); if (old) old(); };
+    go(S.chatWant || 30); S.wantChat = () => { S.chatWant = 150; go(150); }; S.dataUnsub.push(() => { if (cu) cu(); cu = null; }); }
   const quiet = () => {};
   S.dataUnsub.push(dbApi.listenDoc('chatMeta', 'main', d => { S.chatMeta = d; schedule(); }, quiet));
   S.dataUnsub.push(dbApi.listenDoc('chatMeta', 'mute', d => { S.chatMute = d; schedule(); }, quiet));
@@ -241,7 +246,12 @@ function startData(role, key) {
   S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'released', d => { S.pubRel = d; schedule(); }, quiet));
   if (role !== 'admin' && (S.me?.founder || S.me?.advisor || (S.me?.voting && !S.me?.lapsed))) S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'health', d => { S.pubHealth = d; schedule(); }, quiet));
   S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'contacts', d => { S.pubContacts = d; schedule(); }, quiet));
-  S.dataUnsub.push(dbApi.listenDoc('config', 'testMode', d => { S.testMode = d; schedule(); }, quiet));
+  S.dataUnsub.push(dbApi.listenDoc('config', 'testMode', d => {
+    S.testMode = d;
+    const g = [d?.on ? 1 : 0, L.toMs(d?.at) || 0, L.toMs(d?.clearedAt) || 0, d?.clearing ? 1 : 0].join('|'); let old = '';
+    try { old = localStorage.getItem('dgen') || ''; localStorage.setItem('dgen', g); } catch (e) {}
+    if (old && old !== g) { dbApi.resetDelta?.(); S.dataKey = null; setTimeout(() => afterProfile(), 0); }
+    schedule(); }, quiet));
   if (role === 'admin') S.dataUnsub.push(dbApi.listenDoc('system', 'launch', d => { S.launch = d; schedule(); }, quiet));
   if (dbApi.listenArr) S.dataUnsub.push(dbApi.listenArr('dms', 'members', me, d => { S.dms = d; schedule(); }, quiet));
   sub('avatars', null, null, d => { S.avatars = Object.fromEntries(d.map(x => [x.id, x.img])); schedule(); }, quiet);
@@ -270,13 +280,13 @@ function startData(role, key) {
   if (role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor) sub('proposals', null, null, d => { S.proposals = d; X.watchProposals?.(); schedule(); }, quiet);
   // v9.4: the Chairman's app loads this month's and last month's quiz tries only (a daily quiz makes many)
   if (role === 'admin') { const d0 = new Date(), ymA = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}`, d1 = new Date(d0.getFullYear(), d0.getMonth() - 1, 1), ymB = `${d1.getFullYear()}-${String(d1.getMonth() + 1).padStart(2, '0')}`, qz = { a: [], b: [] }, setQ = () => { S.quizAll = [...qz.a, ...qz.b]; S.quizMine = S.quizAll.filter(a => a.uid === me); schedule(); };
-    sub('quizAnswers', 'ym', ymA, d => { qz.a = d; setQ(); }, quiet); sub('quizAnswers', 'ym', ymB, d => { qz.b = d; setQ(); }, quiet); }
+    dsub('quiz', 'quizAnswers', null, ['at'], d => { qz.a = d.filter(x => x.ym === ymA); qz.b = d.filter(x => x.ym === ymB); setQ(); }, { since: d1.getTime() - 864e5, margin: 30 * 60e3 }); }
   else sub('quizAnswers', 'uid', me, d => { S.quizMine = d; schedule(); }, quiet);
   for (const [k, id] of [['pubTiers', 'tiers'], ['pubEvents', 'events'], ['pubYearly', 'yearly'], ['pubTree', 'tree'], ['pubFounders', 'founders'], ['pubQuiz', 'quiz'], ['pubMonthly', 'monthly'], ['pubNews', 'autonews']]) S.dataUnsub.push(dbApi.listenDoc('publicInfo', id, d => { S[k] = d; schedule(); }, quiet));
   if (role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor) {
     // Trustees and Advisors: the whole ledger and every request (read only), plus the family summary the Chairman app publishes
     if (role !== 'admin') {
-      sub('entries', null, null, d => { S.cEntries = d.sort(byDate); schedule(); }, fail);
+      dsub('cEntries', 'entries', null, ['createdAt', 'cancelledAt'], d => { S.cEntries = d.sort(byDate); schedule(); });
       sub('requests', null, null, d => { S.cRequests = d; X.watchReqVotes?.(); schedule(); }, fail);
       S.dataUnsub.push(dbApi.listenDoc('councilInfo', 'main', d => { S.cInfo = d; schedule(); }, quiet));
     }
@@ -285,10 +295,10 @@ function startData(role, key) {
     sub('users', null, null, d => { S.users = d.map(x => ({ ...x, uid: x.uid || x.id })); schedule(); }, fail);
     sub('households', null, null, d => { S.households = d; schedule(); }, fail);
     sub('persons', null, null, d => { S.persons = d; schedule(); }, fail);
-    sub('entries', null, null, d => { S.entries = d.sort(byDate); schedule(); }, fail);
+    dsub('entries', 'entries', null, ['createdAt', 'cancelledAt'], d => { S.entries = d.sort(byDate); schedule(); });
     sub('requests', null, null, d => { S.requests = d; X.watchReqVotes?.(); schedule(); }, fail);
-    sub('payments', null, null, d => { S.payments = d; schedule(); }, fail);
-    sub('notifications', null, null, d => { S.notes = d; schedule(); }, fail);
+    dsub('payments', 'payments', null, ['updatedAt'], d => { S.payments = d; schedule(); });
+    dsub('notes', 'notifications', null, ['createdAt'], d => { S.notes = d; schedule(); });
     sub('faces', null, null, d => { S.faces = Object.fromEntries(d.map(x => [x.id, x.img])); schedule(); }, quiet);
     S.dataUnsub.push(dbApi.listenDoc('system', 'backup', d => { S.backupInfo = d; schedule(); }, quiet));
     S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'defaulters', d => { S.pubDef = d; schedule(); }, fail));
@@ -304,7 +314,7 @@ function startData(role, key) {
     sub('requests', 'uid', me, d => { S.requests = d; schedule(); }, fail);
     sub('payments', 'uid', me, d => { S.payments = d; schedule(); }, fail);
     sub('notifications', 'to', me, d => { S.notes = d; schedule(); }, fail);
-    sub('notifications', 'to', 'all', d => { S.notesAll = d; schedule(); }, fail);
+    dsub('notesAll', 'notifications', ['to', 'all'], ['createdAt'], d => { S.notesAll = d; schedule(); });
     if (S.me?.founder || S.me?.voting || S.me?.status === 'approved') sub('faces', null, null, d => { S.faces = Object.fromEntries(d.map(x => [x.id, x.img])); schedule(); }, quiet);
     S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'defaulters', d => { S.pubDef = d; schedule(); }, fail));
     S.dataUnsub.push(dbApi.listenDoc('publicInfo', 'funds', d => { S.pubFunds = d; schedule(); }, fail));
