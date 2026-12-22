@@ -8,7 +8,7 @@
 //    Private: only the Chairman and the officials see it; never shown on the news strip or to members.
 //  - Meetings: schedule a meeting for everyone, the council, the Trustees or chosen people, and join the video call.
 export const EXP_CATS = [
-  { k: 'gift', name: 'Gifts (Eid and other)', budget: 0 }, { k: 'cake', name: 'Birthday cakes', budget: 0 },
+  { k: 'gift', name: 'Gifts (Eid and other)', budget: 0 },
   { k: 'kafalat', name: 'Kafalat (orphans and widows)', budget: 0 }, { k: 'kharcha', name: 'Monthly kharcha (allowances)', budget: 0 }, { k: 'meeting', name: 'Meetings and events', budget: 0 }, { k: 'admin', name: 'Office and admin', budget: 0 },
   { k: 'bank', name: 'Bank and transfer charges', budget: 0 }, { k: 'other', name: 'Other', budget: 0 },
 ];
@@ -34,12 +34,12 @@ export function installFundOps(ctx) {
     for (const e of list) { const k = catOf(e); byCat.set(k, (byCat.get(k) || 0) + e.amount); const m = String(e.date).slice(0, 7); byMonth.set(m, (byMonth.get(m) || 0) + e.amount); }
     const total = list.reduce((a, e) => a + e.amount, 0), props = (S.expReqs || []).filter(x => x.status === 'pending');
     const years = [...new Set(ents().map(e => String(e.date).slice(0, 4)).filter(Boolean))].sort().reverse();
-    return `<div class="head"><h2>🎁 Gifts and expenses</h2><div class="row"><button class="pri" data-act="expNew">+ Claim an expense or gift</button>${isAdmin() ? '<button data-act="expCats">Categories and budgets</button>' : ''}</div></div>
+    return `<div class="head"><h2>🎁 Gifts and expenses</h2><div class="row">${isAdmin() ? '<button class="pri" data-act="expManual">+ Record an expense</button><button data-act="expNew">+ Claim an expense</button><button data-act="expCats">Categories and budgets</button>' : '<button class="pri" data-act="expNew">+ Claim an expense or gift</button>'}</div></div>
       <div class="row" style="margin-bottom:10px"><label class="sm">Year <select id="expY">${(years.length ? years : [Y]).map(y => opt(y, y, Y)).join('')}</select></label><span class="sm"><span>Total</span> <b class="num">${rs(total)}</b></span></div>
       ${(g => g.ok ? '' : `<div class="banner">Gifts and expenses start once the common fund holds ${rs(g.min)}. It holds ${rs(g.have)} now; until then the money stays for family support.</div>`)(expOpen())}${api.claimsCard()}
       <div class="grid"><div class="card"><h3>By category</h3><div class="scroll"><table class="ftable"><tr><th>Category</th><th>Budget</th><th>Spent</th><th>Left</th></tr>${cats().map(c => { const sp = byCat.get(c.k) || 0, left = c.budget ? c.budget - sp : null; return `<tr><td>${esc(c.name)}</td><td class="num">${c.budget ? num(c.budget) : '—'}</td><td class="num">${num(sp)}</td><td class="num ${left !== null && left < 0 ? 'bad' : ''}">${left === null ? '—' : num(left)}</td></tr>`; }).join('')}</table></div></div>
        <div class="card"><h3>By month</h3>${[...byMonth.entries()].sort().reverse().map(([m, a]) => `<div class="li"><div class="t">${esc(L.fmtMonth(m))}</div><div class="a num">${num(a)}</div></div>`).join('') || '<p class="mute sm">No expenses this year.</p>'}</div></div>
-      <div class="card"><h3>All expenses and gifts</h3><div class="scroll"><table class="ftable"><tr><th>Date</th><th>Category</th><th>For</th><th>Account</th><th>Remarks</th><th>Amount</th></tr>${list.slice().sort((a, b) => a.date < b.date ? 1 : -1).map(e => `<tr><td class="xs">${esc(fdate(e.date))}</td><td>${esc(catName(catOf(e)))}</td><td data-notr>${esc(e.recipient || e.personName || '')}</td><td class="xs">${esc(ACCOUNTS[e.account] || '')}</td><td class="sm" data-notr>${esc(e.note || '')}${S.expFiles?.[e.id] ? ` <a href="#" data-act="expPic" data-id="${esc(e.id)}">🧾</a>` : ''}</td><td class="num">${num(e.amount)}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">No expenses this year.</td></tr>'}</table></div></div>`;
+      <div class="card"><h3>All expenses and gifts</h3><div class="scroll"><table class="ftable"><tr><th>Date</th><th>Category</th><th>For</th><th>Account</th><th>Remarks</th><th>Amount</th></tr>${list.slice().sort((a, b) => a.date < b.date ? 1 : -1).map(e => `<tr><td class="xs">${esc(fdate(e.date))}</td><td>${esc(catName(catOf(e)))}</td><td data-notr>${esc(e.recipient || e.personName || '')}</td><td class="xs">${esc(ACCOUNTS[e.account] || '')}</td><td class="sm" data-notr>${esc(e.note || '')}${S.expFiles?.[e.id] || e.hasPic ? ` <a href="#" data-act="expPic" data-id="${esc(e.id)}">🧾</a>` : ''}</td><td class="num">${num(e.amount)}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">No expenses this year.</td></tr>'}</table></div></div>`;
   };
   ctx.AFTER.expenses = () => { $('#expY')?.addEventListener('change', e => { ES.year = e.target.value; render(); }); };
   const accSel = (id, v) => `<select id="${id}">${opt('', '— choose —', v)}${Object.entries(ACCOUNTS).map(([k, l]) => opt(k, l, v)).join('')}</select>`;
@@ -70,6 +70,30 @@ export function installFundOps(ctx) {
       <p class="err" id="exErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send the claim</button></div></form>`);
   }
   ACT.expNew = () => expForm();
+  // v9.4: a simple expense written in by hand by the Chairman, whatever it was for; it goes straight into the ledger
+  ACT.expManual = () => {
+    if (!isAdmin()) return;
+    const g = expOpen();
+    openDialog(`<form data-form="expManual" class="dlg" style="padding:0"><div class="dh"><h3>Record an expense</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+      <p class="sm mute" style="margin-top:0">Write any expense by hand. It is recorded in the ledger at once and can be corrected later only by a new entry.</p>
+      ${field('emW', 'What was it for (required)', inp('emW', '', 'maxlength="200" required placeholder="e.g. Eid gifts, printing, a meeting"'))}
+      <div class="fs">${field('emA', 'Amount (Rs)', inp('emA', '', 'type="number" min="1" inputmode="numeric" required'))}${field('emD', 'Date', inp('emD', today(), 'type="date" required'))}
+      ${field('emF', 'Paid from', accSel('emF', 'cash'))}${field('emR', 'Paid to (optional)', inp('emR', '', 'maxlength="120"'))}</div>
+      ${field('emP', 'Bill or receipt picture (optional)', '<input id="emP" type="file" accept="image/*">')}
+      ${g.ok ? '' : `<p class="xs warn">The common fund holds ${rs(g.have)}, below the ${rs(g.min)} set for gifts and expenses.</p>`}
+      <p class="err" id="emErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Record</button></div></form>`);
+  };
+  FORM.expManual = async () => {
+    const amt = Math.round(+$('#emA').value || 0), what = $('#emW').value.trim(), d = $('#emD').value, acc = $('#emF').value, err = $('#emErr'), file = $('#emP')?.files?.[0];
+    if (!what) return err.textContent = 'Write what the expense was for.'; if (!(amt > 0)) return err.textContent = 'Write the amount.';
+    if (!d) return err.textContent = 'Choose the date.'; if (!acc) return err.textContent = 'Choose the account it was paid from.';
+    let img = ''; if (file) { try { img = await X().smallPicture(file, 1000, 350000); } catch (e) { return err.textContent = 'This picture could not be read.'; } }
+    try {
+      const id = await addEntry({ type: 'expense', category: 'other', date: d, amount: amt, account: acc, recipient: $('#emR').value.trim().slice(0, 120), note: what.slice(0, 200), manual: true, ...(img ? { hasPic: true } : {}) });
+      if (img && id) await dbApi.set('expenseFiles', id, { img, by: uid(), at: now() }).catch(() => {});
+      closeDialog(); toast('Expense recorded in the ledger.'); render();
+    } catch (e) { err.textContent = friendly(e); }
+  };
   ACT.expPropose = () => expForm();
   api.expForm = expForm;
   FORM.expClaim = async () => {
@@ -339,7 +363,7 @@ export function installFundOps(ctx) {
         ${a.decision ? `<div class="yact chairact"><b>🛡️ <span>Chairman's decision</span></b> <span class="xs mute dt">${esc(fdt(a.decidedAt))}</span><div class="sm" data-notr>${esc(a.decision)}</div></div>` : ''}
         <div class="row" style="margin-top:6px;gap:6px">${a.status === 'open' && trustee && !isAdmin() && !mine ? `<button class="sm pri" data-act="apOpinion" data-id="${esc(a.id)}">⚖️ Give my opinion</button>` : ''}${a.status === 'open' && isAdmin() ? `<button class="sm pri" data-act="apDecide" data-id="${esc(a.id)}">🛡️ Decide</button>` : ''}</div></div>`; };
     return `<div class="head"><h2>⚖️ Appeals and objections</h2><button class="pri" data-act="apNew">+ Write an appeal</button></div>
-      <p class="sm mute" style="margin-top:0">If you disagree with a decision or are upset about something, write it here. The Trustees give their opinion and the Chairman decides; everything stays on record. In our family nobody leaves the fund or is cut off from the family over a personal grudge: being upset is your right, and it is heard here.</p>
+      <p class="sm mute" style="margin-top:0">If you disagree with a decision or are upset about something, write it here. It is looked at through the fund's set process, and everything stays on record. In our family nobody leaves the fund or is cut off from the family over a personal grudge: being upset is your right, and it is heard here.</p>
       ${list.map(card).join('') || '<p class="mute sm">No appeals.</p>'}`;
   };
   ACT.apNew = (t, ev, about) => {
@@ -525,6 +549,8 @@ export function installFundOps(ctx) {
     if (!p) return err.textContent = 'Choose the family member.'; if (!note) return err.textContent = 'Write your remarks.';
     if (!(amt > 0)) return err.textContent = 'Write the amount.'; const over = +c.emergencyLimit > 0 && amt > +c.emergencyLimit;
     const st = L.fundState(c, S.entries); if (amt + fee > st.pool) return err.textContent = `The Help Pool holds only ${rs(st.pool)}. To pay more, first move money from the Reserve (with the Trustees' approval).`;
+    { const hm = L.headMsg(c, S.entries, st, occ === 'accident' ? 'medical' : occ, false, amt + fee); if (hm) return err.textContent = hm; }
+    if (amt + fee > L.caseCeiling(c, st)) return err.textContent = `No single case can take more than ${rs(L.caseCeiling(c, st))} (${Math.round((c.caseMaxPct ?? 0.2) * 100)}% of the Help Pool), so the fund can still meet the next emergency. The % is in Fund settings.`;
     if (over && !window.confirm(`This is above the usual emergency amount of ${rs(c.emergencyLimit)}. Release ${rs(amt)} anyway? It is marked on the record.`)) return;
     if (!window.confirm(`Release ${rs(amt)} for ${p.fullName} now?`)) return;
     const id = newId('emergencies');

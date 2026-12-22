@@ -3,7 +3,7 @@
 // and by the time each item is due: files to verify, recommend, vote on or decide; payments to verify; new members;
 // loans, scholarships and waivers; kafalat; spending proposals; appeals; Qurbani differences; and the office's own
 // proposals and meetings. One click opens the item where the work is done. Simple members do not see My Desk:
-// they follow their own files under Case Status.
+// they follow their own files under Withdraw.
 import { icon } from './icons.js';
 
 export function installDesk(ctx) {
@@ -89,6 +89,7 @@ export function installDesk(ctx) {
     return `<section class="desk">
       <div class="dk-head"><div><div class="xs mute dk-kicker">${esc(cfg().fundName)} · ${esc(office)}</div><h2>My Desk</h2></div>
         <div class="row dk-acts">${isCouncil() || isAdmin() ? `<button class="btn" data-act="propNew">${icon('proposal', 16)} New proposal</button><button class="btn" data-act="meetNew">${icon('calendar', 16)} Schedule meeting</button>` : ''}${isCouncil() && !isAdmin() ? `<button class="btn" data-act="newRequest">${icon('plus', 16)} Offer support</button>` : ''}</div></div>
+      ${X().headsCard?.() || ''}
       <div class="dk-stats">${[['Waiting for you', work.length, ''], ['Due today', dueToday, dueToday ? 'warn' : ''], ['Overdue', overdue, overdue ? 'bad' : ''], ['Done this week', done, 'ok']].map(([l, v, k]) => `<div class="dk-stat ${k}"><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>
       <div class="dk-tools"><label class="dk-search">${icon('search', 16)}<input id="dkQ" placeholder="Search files, names, file numbers" value="${esc(DK.q)}" aria-label="Search My Desk" autocomplete="off"></label>
         <div class="dk-filters" role="tablist">${FILTERS.map(([k, l]) => `<button type="button" role="tab" class="chip ${DK.f === k ? 'on' : ''}" aria-selected="${DK.f === k}" data-act="dkF" data-f="${k}">${l}${k === 'all' ? ` <b>${all.length}</b>` : ''}</button>`).join('')}</div></div>
@@ -122,7 +123,7 @@ export function installDesk(ctx) {
   });
 
   /* ---------- proposals: a new rule, a budget, a scheme or a spending item, through opinion → vote → the Chairman ---------- */
-  const PK = { rule: 'A new rule or a change to a rule', budget: 'A budget', scheme: 'A scheme (scholarship, kafalat, loans …)', spending: 'A spending item', other: 'Something else' };
+  const PK = { rule: 'Amendment of Rules', policy: 'New Policy', budget: 'Budget Proposal', scheme: 'Welfare Scheme', spending: 'Expenditure Proposal', other: 'Miscellaneous' };
   const props = () => (S.proposals || []).slice().sort((a, b) => L.toMs(b.at) - L.toMs(a.at));
   const notesOf = id => (S.propNotes || {})[id] || [];
   const watching = {};

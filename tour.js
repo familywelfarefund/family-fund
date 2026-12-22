@@ -18,7 +18,7 @@ const SCENES = [
   { i: '💧', ur: 'قطرہ قطرہ دریا بنتا ہے۔ ہر مہینے کا تھوڑا سا حصہ کل کسی اپنے کی بڑی ضرورت پوری کرتا ہے۔', en: 'Drop by drop a river forms. A small share each month meets a loved one\'s big need tomorrow.' },
   { i: '🏠', ur: 'اسی لیے یہ فنڈ بنا: شادی، علاج، وفات، یتیم بچوں اور بیواؤں کی کفالت، تاکہ خاندان خود اپنا سہارا بنے۔', en: 'That is why this fund exists: weddings, treatment, deaths, and care for orphans and widows, so the family is its own support.' },
   { i: '🔐', ur: 'آپ کی بچت آپ کی اپنی رہتی ہے، اور مشترکہ فنڈ سب کی امانت ہے۔ ہر روپے کا حساب سب کے سامنے ہے۔', en: 'Your savings stay yours, and the common fund is everyone\'s trust. Every rupee is accounted for in the open.' },
-  { i: '🎓', ur: 'بلا سود قرضِ حسنہ، بچوں کے وظیفے، کوئز کے انعام اور سالگرہ کا کیک: یہ سب خاندان کی محبت کے رنگ ہیں۔', en: 'Interest-free loans, scholarships, a kids\' quiz and birthday cakes: all colours of the family\'s love.' },
+  { i: '🎓', ur: 'بلا سود قرضِ حسنہ، بچوں کے وظیفے اور روزانہ کوئز: یہ سب خاندان کی محبت کے رنگ ہیں۔', en: 'Interest-free loans, scholarships and a daily quiz: all colours of the family\'s love.' },
   { i: '🫂', ur: 'ناراضگی ہو سکتی ہے، مگر رشتہ نہیں ٹوٹتا۔ یہاں ہر بات سنی جاتی ہے اور ہر شکایت کا جواب ملتا ہے۔', en: 'We may be upset with each other, but the bond does not break. Here every voice is heard and every complaint answered.' },
   { i: '🌙', ur: 'آئیے، مل کر ایک دوسرے کا سہارا بنیں۔ آج آپ کسی کے کام آئیں، کل کوئی آپ کے کام آئے گا۔ خوش آمدید!', en: 'Let us stand by one another. Today you help someone; tomorrow someone helps you. Welcome!' },
 ];
@@ -31,11 +31,11 @@ const MEMBER = [
   ...WHY,
   T('Pay: send your monthly share by JazzCash, Easypaisa or bank, and attach the screenshot. The Chairman verifies it and your receipt appears.', 'ادائیگی: جاز کیش، ایزی پیسہ یا بینک سے ماہانہ حصہ بھیجیں اور اسکرین شاٹ لگائیں۔ چیئرمین تصدیق کرے گا اور رسید آ جائے گی۔', 'pay', '💳'),
   T('My family: keep your household record up to date. Help is for the people in this record.', 'میرا خاندان: اپنے گھرانے کا ریکارڈ مکمل رکھیں۔ مدد اسی ریکارڈ کے افراد کے لیے ہے۔', 'family', '👪'),
-  T('Family support: for a wedding or medical need, write the total you need. The system works out your own savings, the family\'s share and what the common fund can add.', 'خاندانی مدد: شادی یا علاج کے لیے کل ضرورت لکھیں۔ نظام خود آپ کی بچت، خاندان کا حصہ اور مشترکہ فنڈ کی مدد کا حساب لگاتا ہے۔', 'requests', '🤲'),
+  T('Withdraw: for a wedding, a medical need or a death, write the total you need. It is checked and decided through the fund\'s set process, and you can see where it stands.', 'رقم نکلوائیں: شادی، علاج یا وفات کے لیے کل ضرورت لکھیں۔ فنڈ کے طے شدہ طریقے سے اس کی جانچ اور فیصلہ ہوتا ہے، اور آپ دیکھ سکتے ہیں کہ یہ کہاں ہے۔', 'requests', '🤲'),
   T('Loans and scholarships: an interest-free qarz-e-hasna, and help for children\'s fees, whenever the fund allows.', 'قرضے اور وظیفے: بلا سود قرضِ حسنہ اور بچوں کی فیس میں مدد، جب فنڈ اجازت دے۔', 'programs', '🎓'),
-  T('Children: a monthly quiz for under-18s, for fun and learning, and a birthday cake from the fund.', 'بچے: 18 سال سے کم بچوں کے لیے ماہانہ کوئز اور انعامات، اور فنڈ کی طرف سے سالگرہ کا کیک۔', 'quiz', '🧒'),
+  T('Daily quiz: a few quick questions every day for everyone, 15 seconds each, with daily and monthly rankings.', 'روزانہ کوئز: ہر روز سب کے لیے چند سوال، ہر سوال کے لیے 15 سیکنڈ، روزانہ اور ماہانہ رینکنگ۔', 'quiz', '🧠'),
   T('Titles and chat ranks: the more you give to the common fund, the higher your title and your perks in the chat. Every gift helps the whole family.', 'لقب اور چیٹ رینک: مشترکہ فنڈ میں جتنا زیادہ دیں گے، اتنا بڑا لقب اور چیٹ میں سہولتیں۔ ہر عطیہ پورے خاندان کے کام آتا ہے۔', 'founders', '🏅'),
-  T('Appeals: if you disagree with a decision or are upset, write it here. The Trustees give their opinion and the Chairman decides. Nobody is ever cut off from the family.', 'اپیل: کسی فیصلے سے اختلاف یا ناراضگی ہو تو یہاں لکھیں۔ ٹرسٹیز رائے دیتے ہیں اور چیئرمین فیصلہ کرتا ہے۔ کوئی بھی خاندان سے کبھی الگ نہیں ہوتا۔', 'appeals', '⚖️'),
+  T('Appeals: if you disagree with a decision or are upset, write it here. It is looked at through the fund\'s set process. Nobody is ever cut off from the family.', 'اپیل: کسی فیصلے سے اختلاف یا ناراضگی ہو تو یہاں لکھیں۔ فنڈ کے طے شدہ طریقے سے اس پر غور ہوتا ہے۔ کوئی بھی خاندان سے کبھی الگ نہیں ہوتا۔', 'appeals', '⚖️'),
   T('Rules & help: the Dastoor in simple words, and this guide again whenever you want it.', 'قواعد اور رہنمائی: آسان الفاظ میں دستور، اور یہ رہنمائی جب چاہیں دوبارہ۔', 'rules', '📜'),
 ];
 const OFFICIAL = [

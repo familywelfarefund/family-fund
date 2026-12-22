@@ -31,6 +31,7 @@ export const TYPES = {
   scholarship:     { label: 'Education scholarship',     cash: -1, person: 1 },
   loanWaive:       { label: 'Qarz-e-hasna waived (written off)', cash: 0, person: 1 },
   opening:         { label: 'Opening balance (before the app)', cash: 0, person: 1, months: 1 },
+  refund:          { label: 'Refund (money paid back)',  cash: -1 },   // v9.4: takes back the same shares the original entry added
 };
 // the chain of command (one place, easy to change):
 // Chairman (main admin) > Trustees (founders, for life) > Council Members (vote, by yearly gift) > Advisors (opinion, by yearly gift) > Members
@@ -74,13 +75,13 @@ export const DEFAULTS = {
   trusteeOfferOn: true,
   dastoorVersion: 1,            // members accept the rules (Dastoor); the Chairman raises this when the rules change
   putUpRequired: true,          // a member's support request is first put up by a Trustee, Council Member or Advisor, then voted on
-  quizOn: true,                 // the kids' monthly quiz (runs by itself)
-  quizCount: 10,                // questions a month
+  quizOn: true,                 // the daily quiz for everyone (runs by itself)
+  quizCount: 10,                // questions a day
   quizPrizes: [1000, 700, 500], // prizes for 1st, 2nd and 3rd (Rs), from the common fund, recorded by themselves
   quizBudget: 2500,             // the most paid in prizes in one month (Rs)
-  quizMinAge: 5, quizMaxAge: 17, quizSeconds: 20, quizOwn: [],
+  quizMinAge: 6, quizMaxAge: 120, quizSeconds: 15, quizOwn: [],
   quizCustom: '',               // (older setting) the Chairman's own questions are now in quizOwn, with hashed answers
-  cakeOn: true,                 // a birthday cake for every member from the common fund (the Chairman approves each one)
+  cakeOn: false,                // a birthday cake for every member from the common fund (the Chairman approves each one)
   cakeAmount: 2000,             // the cake amount (Rs)
   stageDays: { verify: 3, advise: 2, review: 3, vote: 5, chair: 7 },
   councilVotes: false,          // v9.3: Trustees vote; Council Members give advice and an amount (set true to let them vote too)   // normal time for each stage; the system shortens it by the case
@@ -107,7 +108,7 @@ export const DEFAULTS = {
   // --- how the common fund is used ---
   defaultInflation: 0.05,       // yearly rise in help limits when no year-specific value is set
   inflation: {},                // { "2028": 0.06, ... }
-  reservePct: 0.30,             // share of every common-fund income kept in the Reserve (never spent)
+  reservePct: 0.40,             // share of every common-fund income kept in the Reserve (never spent)
   budgetPct: 0.75,              // max share of the Help Pool that can be spent in one year
   maxHelpsPerHousehold: 2,      // per calendar year
   nonMemberFactor: 0.25,        // family members who are not fund members get this share of the normal limits
@@ -133,6 +134,12 @@ export const DEFAULTS = {
   goal: 10000000,               // 100-year target: the common fund should reach this much in today's rupees ...
   goalYears: 20,                // ... within this many years of the start, then keep growing with inflation
   yearCapPct: 0.30,             // at most this share of the common fund (at the start of the year + this year's income) is paid as help in one year
+  yearIncomePct: 0.60,          // v9.4 yearly limit: 60% of the year's new money for the common fund ...
+  savingsPct: 0.05,             // ... plus 5% of the savings it held on 1 January
+  headPct: { marriage: 0.15, medical: 0.25, other: 0.20 },   // v9.4: the yearly limit is shared by the heads in this ratio (15 : 25 : 20)
+  rolloverPct: 0.50,            // v9.4: half of each year's unspent money moves into the Reserve at the year's end
+  caseMaxPct: 0.20,             // v9.4: no single case may take more than this share of the Help Pool, even with the Chairman's approval (the Reserve is never touched)
+  emergencyRate: 0.06,          // v9.4: expected help cases a year for each 100 members is 6 (used to judge the risk of a big payment)
   protectPct: 0.20,             // this share of the Help Pool is kept only for death and serious medical help
   councilYearlyOn: true,        // titles by yearly gift (Council Member / Advisor) are on; the Chairman can switch them off
   councilYearly: 100000,        // (older setting, kept for old data) now the Advisor amount is advisorYearly
@@ -343,14 +350,51 @@ export function fundState(c, entries, now) {
       if (e.type === 'expense' || e.type === 'bankCharge') spent += e.amount;
     }
   }
+  const ro = rollover(c, entries, now); reserve += ro.moved; pool -= ro.moved;
   const yearCap = Math.round((c.yearCapPct ?? 1) * (commonStart + commonIn));
   const protectedAmt = Math.max(0, Math.round(pool * (+c.protectPct || 0)));
   return {
     Y, reserve, pool, total: reserve + pool, personal, special, held: reserve + pool + personal + special, helped, helpCount, spent,
     budget: Math.max(0, Math.min(c.budgetPct * (poolStart + poolIn), yearCap) - helped), yearCap, capUsedPct: yearCap > 0 ? Math.min(100, Math.round(helped / yearCap * 100)) : 0,
-    protectedAmt, openPool: Math.max(0, pool - protectedAmt), idx: indexFor(c, Y),
+    protectedAmt, openPool: Math.max(0, pool - protectedAmt), idx: indexFor(c, Y), commonStart, commonIn, rolled: ro.moved,
   };
 }
+
+/* ---------------- v9.4 fund heads: 40% Reserve, and each year's usable money split into heads ---------------- */
+export const HEADS = { marriage: 'Marriage', medical: 'Medical', other: 'Others (death, help outside, expenses)' };
+export const headOf = (occ, outside) => outside ? 'other' : occ === 'marriage' ? 'marriage' : occ === 'medical' ? 'medical' : 'other';
+const headPcts = c => { const h = c.headPct || {}; return { marriage: +(h.marriage ?? 0.15), medical: +(h.medical ?? 0.25), other: +(h.other ?? 0.20) }; };
+const spentOf = e => e.type === 'help' ? headOf(e.occasion, e.outside) : (e.type === 'expense' || e.type === 'bankCharge' || e.type === 'scholarship' || e.type === 'loanWaive') ? 'other' : '';
+// money spent from the common fund in year Y, by head
+function headSpent(entries, Y) { const s = { marriage: 0, medical: 0, other: 0 }; for (const e of live(entries)) { if (e.fundId || yearOf(e) !== Y) continue; const k = spentOf(e); if (k) s[k] += e.amount; } return s; }
+// each year's spending limit: yearIncomePct of the year's new money for the common fund, plus savingsPct of what it held on 1 January
+// (like a household that lives on its income and touches its savings only a little), so the fund keeps growing
+export function yearLimit(c, entries, Y) {
+  let start = (+c.openingReserve || 0) + (+c.openingPool || 0), income = 0;
+  for (const e of live(entries)) { if (e.fundId) continue; const y = yearOf(e), d = (e.reserve || 0) + (e.pool || 0); if (y < Y) start += d; else if (y === Y && d > 0) income += d; }
+  const ip = Math.min(1, Math.max(0, +(c.yearIncomePct ?? 0.6))), sp = Math.min(0.5, Math.max(0, +(c.savingsPct ?? 0.05)));
+  start = Math.max(0, start);
+  return { start, income, ip, sp, limit: Math.round(income * ip + start * sp) };
+}
+// half (rolloverPct) of what each finished year left unspent moves into the Reserve
+export function rollover(c, entries, now) {
+  now = now || new Date(); const Y = now.getFullYear(), y0 = startYear(c) || Y, pct = Math.min(1, Math.max(0, +(c.rolloverPct ?? 0.5)));
+  let moved = 0; const byYear = [];
+  for (let y = y0; y < Y; y++) { const usable = yearLimit(c, entries, y).limit, sp = headSpent(entries, y), spent = sp.marriage + sp.medical + sp.other, unspent = Math.max(0, usable - spent), m = Math.round(unspent * pct); moved += m; byYear.push({ y, usable, spent, unspent, moved: m }); }
+  return { moved, byYear };
+}
+// what each head may still spend this year, and the Reserve
+export function fundHeads(c, entries, st, now) {
+  now = now || new Date(); st = st || fundState(c, entries, now);
+  const Y = st.Y, yl = yearLimit(c, entries, Y), base = yl.limit, hp = headPcts(c), sp = headSpent(entries, Y), parts = (hp.marriage + hp.medical + hp.other) || 1;
+  const heads = Object.keys(HEADS).map(k => { const allow = Math.round(base * hp[k] / parts), spent = sp[k]; return { k, name: HEADS[k], pct: hp[k], allow, spent, left: Math.max(0, allow - spent) }; });
+  // the heads together never go past the Help Pool, so the Reserve is never touched
+  const tot = heads.reduce((a, h) => a + h.left, 0), pool = Math.max(0, st.pool);
+  if (tot > pool) heads.forEach(h => { h.left = Math.floor(h.left * pool / tot / 100) * 100; });
+  return { Y, base, limit: base, start: yl.start, income: yl.income, ip: yl.ip, sp: yl.sp, reserve: st.reserve, reservePct: +c.reservePct || 0.4, reserveShare: st.total > 0 ? Math.round(st.reserve / st.total * 100) : 0, heads, pool: st.pool, spent: sp.marriage + sp.medical + sp.other };
+}
+export const headMsg = (c, entries, st, occ, outside, amt) => { const h = fundHeads(c, entries, st).heads.find(x => x.k === headOf(occ, outside)); return h && amt > h.left ? `The ${h.name.split(' (')[0].toLowerCase()} head has Rs ${h.left.toLocaleString('en-PK')} left this year, so this amount cannot be paid from it. The heads are in Fund settings.` : ''; };
+export const headLeft = (c, entries, st, occ, outside) => (fundHeads(c, entries, st).heads.find(h => h.k === headOf(occ, outside)) || { left: 0 }).left;
 
 export function capFor(c, st, occ, member = true) {
   const o = c.occasions[occ];
@@ -404,7 +448,9 @@ export function eligibility(c, st, person, occ, need, entries, now) {
     else if (usable <= 0) reason = (occ === 'death' || occ === 'medical') ? 'The Help Pool is empty.' : 'Only the protected part of the Help Pool is left (kept for death and serious medical help).';
     else if (st.budget <= 0) reason = 'This year\'s help budget is used up.';
   }
-  const max = reason ? 0 : Math.floor(Math.min(cap, poolShare, st.budget, need > 0 ? need : cap) / 1000) * 1000;
+  const hl = headLeft(c, entries, st, occ, false);
+  if (!reason && hl <= 0) reason = `The ${HEADS[headOf(occ)].split(' (')[0].toLowerCase()} head has no money left this year.`;
+  const max = reason ? 0 : Math.floor(Math.min(cap, poolShare, st.budget, caseCeiling(c, st), hl, need > 0 ? need : cap) / 1000) * 1000;
   const immediate = Math.floor(max * o.immediatePct / 1000) * 1000;
   return { ok: !reason, reason, member, cap, poolShare, max, immediate, later: max - immediate, onRecord, hs, dues };
 }
@@ -675,6 +721,7 @@ export function yearReport(c, entries, Y) {
     else if (e.type === 'scholarship') { r.scholarships += e.amount; r.scholarCount = (r.scholarCount || 0) + 1; }
     if (e.type === 'persWithdraw') { r.personalOut += e.amount; r.persOutCount = (r.persOutCount || 0) + 1; }
   }
+  { const ro = rollover(c, entries, new Date(Y + 1, 0, 2)).byYear.find(x => x.y === Y); if (ro) { r.usable = ro.usable; r.unspent = ro.unspent; r.toReserve = ro.moved; } }
   r.open = Math.round(open); r.close = Math.round(close); r.growth = open > 0 ? Math.round((close - open) / open * 1000) / 10 : null;
   r.donors = [...r.donors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
   void E;
@@ -997,6 +1044,33 @@ export function laterYm(m, start) { return /^\d{4}-\d{2}$/.test(start || '') && 
 
 // v9.3: fund health. At the pace of the last 12 months (money into the common fund against help and costs paid out of it),
 // how long would the common fund last? null years = it keeps growing.
+// v9.4: the most one case may take from the Help Pool (the Reserve is never spent), for everyone including the Chairman
+export function caseCeiling(c, st) {
+  const pct = Math.min(0.5, Math.max(0.05, +(c.caseMaxPct ?? 0.20) || 0.20));
+  return Math.max(0, Math.floor((+st.pool || 0) * pct / 1000) * 1000);
+}
+// v9.4: the risk of paying an amount on one case, judged from the common fund and the number of members.
+// Shown to the officials and the Chairman only. Aims: help the family now, and keep the fund growing for later.
+export function caseRisk(c, st, entries, members, amount, now) {
+  now = now || new Date(); amount = Math.max(0, Math.round(+amount || 0));
+  const pool = Math.max(0, +st.pool || 0), ceiling = caseCeiling(c, st), from = toISO(new Date(now.getTime() - 365 * 864e5));
+  let n = 0, sum = 0;
+  for (const e of live(entries)) if (e.type === 'help' && String(e.date || '') >= from) { n++; sum += e.amount; }
+  const all = live(entries).filter(e => e.type === 'help'), avgAll = all.length ? all.reduce((a, e) => a + e.amount, 0) / all.length : 0;
+  const expected = Math.max(1, n, Math.ceil(Math.max(0, +members || 0) * (+c.emergencyRate || 0.06)));
+  const typical = Math.max(10000, Math.round(n ? sum / n : avgAll || Math.min(50000, pool / Math.max(1, expected))));
+  const after = pool - amount, share = pool > 0 ? Math.round(amount / pool * 100) : 100;
+  const coverAfter = Math.max(0, Math.floor(after / typical)), rw = fundRunway(c, entries, now);
+  const warn = [];
+  if (amount > ceiling) warn.push(`Above the most one case can take: ${share}% of the Help Pool, the limit is ${Math.round((+(c.caseMaxPct ?? 0.2)) * 100)}% (Rs ${ceiling.toLocaleString('en-PK')}).`);
+  if (after < (+st.protectedAmt || 0)) warn.push('It would dip into the part kept for deaths and serious medical cases.');
+  if (coverAfter < expected) warn.push(`After this, the Help Pool covers about ${coverAfter} more typical case(s); about ${expected} are expected in a year for ${members || 0} members.`);
+  if (rw.years !== null && rw.years < 3) warn.push(`More money went out than came in over the last 12 months; at this rate the common fund lasts about ${rw.years} year(s).`);
+  if (amount > Math.max(0, +st.budget || 0)) warn.push('It is more than what is left of this year\'s help budget.');
+  const level = amount > ceiling || after < (+st.protectedAmt || 0) ? 'red' : warn.length ? 'amber' : 'green';
+  return { pool, ceiling, amount, after, share, expected, typical, coverAfter, members: +members || 0, reserve: +st.reserve || 0, runway: rw, warn, level };
+}
+
 export function fundRunway(c, entries, now) {
   now = now || new Date(); const from = toISO(new Date(now.getTime() - 365 * 864e5));
   let inn = 0, out = 0, total = 0;

@@ -226,6 +226,11 @@ nav.tabs .car{font-size:11px;opacity:.6;transition:transform .15s}
 .qc{display:flex;align-items:center;gap:12px;padding:14px;min-height:72px;border-radius:16px;border:1px solid var(--line);background:var(--card);box-shadow:var(--sh);color:var(--ink);text-decoration:none;text-align:start;font-weight:400}
 .qc:hover{border-color:var(--acc);transform:translateY(-1px)}.qc .qi{font-size:24px;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:var(--acc2);flex:none}
 .qc .qt{display:grid;line-height:1.25}.qc b{font-size:15px}.qc small{color:var(--mute);font-size:12.5px}
+.heads .hd-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line,#e5e5e5)}.heads .hd-row.res{border-top:0}.heads .bar{height:8px}.heads .bar i.lowb{background:var(--bad)}.heads .hd-n{text-align:end;white-space:nowrap}
+/* v9.4: a clean, professional look: no small helper lines under fields and buttons (labels and layout carry it) */
+form p.xs.mute:not(.keep),#dlgBody p.xs.mute:not(.keep),#dlgBody form p.sm.mute:not(.keep),.yact p.xs.mute:not(.keep),.dsel+p.xs.mute{display:none!important}
+.risk .kv{grid-template-columns:minmax(0,1fr) auto!important;column-gap:12px}.risk .kv>span:nth-child(even){text-align:end;white-space:nowrap}
+.risk{border:1px solid var(--line,#ddd);border-inline-start:5px solid var(--ok);border-radius:14px;padding:10px 14px;margin:10px 0}.risk.warn{border-inline-start-color:var(--warn);background:var(--warnbg)}.risk.bad{border-inline-start-color:var(--bad);background:var(--badbg)}.risk summary{cursor:pointer}
 .sugg{border:1px solid var(--acc);background:var(--acc2);border-radius:14px;padding:12px 14px;margin:10px 0}.sugg b.num{font-size:20px;color:var(--acc)}
 
 /* WhatsApp-style chat: list of chats + the open chat */
@@ -503,6 +508,28 @@ nav.tabs a[aria-current=page],nav.tabs .grp.cur>.gh{box-shadow:0 8px 20px -10px 
 a.btn,button,select,input,textarea{min-height:44px}
 .li.tap{min-height:52px}
 .recent .head{display:flex;justify-content:space-between;align-items:center}
+/* v9.4 WhatsApp-style chat: wide typing box, one round button; on a phone the open chat fills the screen */
+.wabar{display:flex;align-items:flex-end;gap:6px;margin:6px 8px 4px}
+.wapill{flex:1;min-width:0;display:flex;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:2px 4px}
+.wapill textarea{flex:1;min-width:0;width:100%;border:0!important;background:transparent!important;box-shadow:none!important;outline:0;resize:none;min-height:42px;max-height:140px;padding:10px 6px;font-size:17px;line-height:1.35}
+.wapill .wai{flex:none;border:0;background:transparent;min-height:42px;width:40px;padding:0;font-size:22px}
+.wabar .send,.wabar .micb{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;padding:0;display:grid;place-items:center;background:#00a884;color:#fff;border:0;font-size:20px}
+.wabar.hasmic .send{display:none}.wabar.hasmic.typing .send{display:grid}.wabar.hasmic.typing .micb{display:none}
+.attbox{display:flex;flex-wrap:wrap;gap:8px;margin:6px 10px 0;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.attbox button,.attbox .attbtn{flex:1 1 30%;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:64px;justify-content:center;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:pointer;font-size:22px}.attbox span{font-size:13px}
+.wa .chatlist:not(.w1):not(.w2):not(.w3):not(.w4){background:light-dark(#efe7dd,#0b141a)}
+.msg.me{background:light-dark(#d9fdd3,#005c4b)}
+@media (max-width:1023.98px){
+  .wa{display:block;height:auto;min-height:0;border:0;box-shadow:none;background:transparent;border-radius:0}
+  .wa:not(.list-open) .wa-main{position:fixed;inset:0;z-index:300;background:var(--card);padding-bottom:env(safe-area-inset-bottom);display:flex;flex-direction:column}
+  .wa:not(.list-open) .chathead{padding-top:calc(10px + env(safe-area-inset-top))}
+  .wa:not(.list-open) .wa-main>p.mute.xs,.wa:not(.list-open) .wa-main .rankline{display:none}
+  body:has(.wa:not(.list-open)) #asstBtn,body:has(.wa:not(.list-open)) #chatFab{display:none!important}
+  body:has(.wa:not(.list-open)) .toast{z-index:400;bottom:90px}
+  .wa.list-open .wa-side{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+}
+.seg{display:flex;gap:4px;padding:4px;margin:6px 0 10px;background:var(--bg);border-radius:12px;overflow-x:auto}.seg button{flex:1 0 auto;min-height:38px;border:0;background:transparent;border-radius:9px;font-weight:600;padding:6px 10px}.seg button.on{background:var(--card);box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.qzrow.top .t{font-weight:700}.qzpos{width:30px;text-align:center;font-size:18px;flex:none}
 .miss,.dsel.miss select{border-color:#d32f2f!important;box-shadow:0 0 0 2px rgb(211 47 47/.25)!important;background-color:light-dark(#fff5f5,#3a1515)}
 /* v9.2: small fixes only (layout stays as v9.1) */
 .memsec:not(:has(#psMem:checked)) .ms-dep{display:none}

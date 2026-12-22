@@ -149,7 +149,7 @@ async function addEntry(d) {
   data.amount = Math.round(+data.amount || 0);
   if (c.closedUpTo && String(data.date) <= c.closedUpTo) throw new Error(`The books are closed up to ${fdate(c.closedUpTo)}. Date this entry after that; a correction goes in as a new entry dated today.`);
   data.year = +String(data.date).slice(0, 4);
-  Object.assign(data, L.split(c, data.type, data.amount));
+  Object.assign(data, data.type === 'refund' && d.mirror ? d.mirror : L.split(c, data.type, data.amount)); delete data.mirror;
   if (data.personId) { const p = personById(data.personId); if (p) { data.benefUid = data.benefUid || fundOwnerUid(p); data.personName = data.personName || p.fullName; data.householdId = data.householdId || p.householdId; } }
   await dbApi.nextReceipt(String(data.year), 'entries', id, data);
   return id;
@@ -222,7 +222,9 @@ function startData(role, key) {
   if (role === 'admin' || S.me?.founder) sub('transfers', null, null, d => { S.transfers = d; schedule(); }, quiet);
   if (role === 'admin' || S.me?.founder) sub('closings', null, null, d => { S.closings = d; schedule(); }, quiet);
   if (role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor) sub('proposals', null, null, d => { S.proposals = d; X.watchProposals?.(); schedule(); }, quiet);
-  if (role === 'admin') sub('quizAnswers', null, null, d => { S.quizAll = d; S.quizMine = d.filter(a => a.uid === me); schedule(); }, quiet);
+  // v9.4: the Chairman's app loads this month's and last month's quiz tries only (a daily quiz makes many)
+  if (role === 'admin') { const d0 = new Date(), ymA = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}`, d1 = new Date(d0.getFullYear(), d0.getMonth() - 1, 1), ymB = `${d1.getFullYear()}-${String(d1.getMonth() + 1).padStart(2, '0')}`, qz = { a: [], b: [] }, setQ = () => { S.quizAll = [...qz.a, ...qz.b]; S.quizMine = S.quizAll.filter(a => a.uid === me); schedule(); };
+    sub('quizAnswers', 'ym', ymA, d => { qz.a = d; setQ(); }, quiet); sub('quizAnswers', 'ym', ymB, d => { qz.b = d; setQ(); }, quiet); }
   else sub('quizAnswers', 'uid', me, d => { S.quizMine = d; schedule(); }, quiet);
   for (const [k, id] of [['pubTiers', 'tiers'], ['pubEvents', 'events'], ['pubYearly', 'yearly'], ['pubTree', 'tree'], ['pubFounders', 'founders'], ['pubQuiz', 'quiz'], ['pubMonthly', 'monthly'], ['pubNews', 'autonews']]) S.dataUnsub.push(dbApi.listenDoc('publicInfo', id, d => { S[k] = d; schedule(); }, quiet));
   if (role === 'admin' || S.me?.founder || (S.me?.voting && !S.me?.lapsed) || S.me?.advisor) {
@@ -269,40 +271,42 @@ function startData(role, key) {
 let rq = 0; const schedule = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); X.afterData?.(); }); };
 addEventListener('hashchange', () => { S.dirtyView = null; document.body.classList.remove('navopen'); render(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('navopen')) document.body.classList.remove('navopen'); });
-const ADMIN_TABS = () => [['dashboard', 'Home'], ['desk', 'My Desk'], ['payments', 'Payments'], ['allrequests', 'Support requests'], ['ledger', 'Ledger'], ['books', 'Books & audit'], ['invoices', 'Invoices'], ['statement', 'Statements'], ['verifytx', 'Verify transaction'], ['familyfunds', 'Family funds'], ['dues', 'Dues'], ['families', 'Families'], ['users', 'Users'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Kids quiz'], ['meet', 'Meetings'], ['expenses', 'Gifts & expenses'], ['reconcile', 'Reconciliation'], ['kafalat', 'Kafalat'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ['founders', 'Trustees & Council'], ['alerts', 'Alerts'], ['reports', 'Reports'], ['rules', 'Rules'], ['settings', 'Fund settings'], ['backup', 'Backup'], ['security', 'Security'], ...(superAdmin() ? [['rights', 'Chairman\'s rights']] : []), '|', ['council', 'Council room'], ['home', 'My account'], ['pay', 'Pay'], ['family', 'My family'], ['requests', 'Case Status'], ['prefs', 'Settings']];
-const memberTabs = () => [['home', 'Home'], ...(X.hasDesk?.() ? [['desk', 'My Desk']] : []), ...(isCouncil() ? [['council', 'Fund overview']] : []), ['pay', 'Pay'], ['invoices', 'My invoices'], ['statement', 'My statement'], ['verifytx', 'Verify transaction'], ['family', 'My family'], ['requests', 'Case Status'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Kids quiz'], ['meet', 'Meetings'], ...(isCouncil() ? [['kafalat', 'Kafalat'], ['expenses', 'Gifts & expenses']] : []), ['founders', 'Trustees & Council'], ...(S.me?.founder ? [['contacts', 'Member records']] : []), ['alerts', 'Alerts'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ...(!isCouncil() ? [['fund', 'Fund report']] : []), ...(X.heirCanClaim?.() ? [['rights', 'Chairman\'s rights']] : []), ['rules', 'Rules'], ['prefs', 'Settings']];
+const ADMIN_TABS = () => [['dashboard', 'Home'], ['desk', 'My Desk'], ['payments', 'Payments'], ['allrequests', 'Withdrawals'], ['ledger', 'Ledger'], ['books', 'Books & audit'], ['invoices', 'Invoices'], ['statement', 'Statements'], ['verifytx', 'Verify transaction'], ['familyfunds', 'Family funds'], ['dues', 'Dues'], ['families', 'Families'], ['users', 'Users'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Daily quiz'], ['meet', 'Meetings'], ['expenses', 'Gifts & expenses'], ['reconcile', 'Reconciliation'], ['kafalat', 'Kafalat'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ['founders', 'Trustees & Council'], ['alerts', 'Alerts'], ['reports', 'Reports'], ['rules', 'Rules'], ['settings', 'Fund settings'], ['backup', 'Backup'], ['security', 'Security'], ...(superAdmin() ? [['rights', 'Chairman\'s rights']] : []), '|', ['council', 'Council room'], ['home', 'My account'], ['pay', 'Pay'], ['family', 'My family'], ['requests', 'Withdraw'], ['prefs', 'Settings']];
+const memberTabs = () => [['home', 'Home'], ...(X.hasDesk?.() ? [['desk', 'My Desk']] : []), ...(isCouncil() ? [['council', 'Fund overview']] : []), ['pay', 'Pay'], ['invoices', 'My invoices'], ['statement', 'My statement'], ['verifytx', 'Verify transaction'], ['family', 'My family'], ['requests', 'Withdraw'], ['chat', 'Chat'], ['board', 'Family news'], ['quiz', 'Daily quiz'], ['meet', 'Meetings'], ...(isCouncil() ? [['kafalat', 'Kafalat'], ['expenses', 'Gifts & expenses']] : []), ['founders', 'Trustees & Council'], ...(S.me?.founder ? [['contacts', 'Member records']] : []), ['alerts', 'Alerts'], ['polls', 'Polls & Funds'], ['qurbani', 'Qurbani'], ['programs', 'Loans & scholarships'], ['appeals', 'Appeals'], ...(!isCouncil() ? [['fund', 'Fund report']] : []), ...(X.heirCanClaim?.() ? [['rights', 'Chairman\'s rights']] : []), ['rules', 'Rules'], ['prefs', 'Settings']];
 
 // The main head tabs; every section sits in a drop-down under one of them.
 const NAV_GROUPS = (admin, council, founder) => admin ? [
-  // the Chairman: his work first, then his own account, the money and books, support programmes, the family, his office
-  ['home', 'Home', '🏡', ['dashboard', 'alerts', 'home', 'requests']],
-  ['desk', 'My Desk', '', ['desk', 'allrequests', 'payments', 'kafalat', 'programs', 'appeals', 'expenses', 'meet', 'polls']],
-  ['money', 'Money & books', '💰', ['books', 'ledger', 'invoices', 'statement', 'verifytx', 'reconcile', 'dues', 'familyfunds', 'reports', 'pay', 'qurbani']],
-  ['family', 'Family', '👪', ['families', 'family', 'board', 'chat', 'quiz', 'founders']],
-  ['admin', 'Control', '⚙️', ['users', 'council', 'settings', 'rules', 'backup', 'security', 'rights', 'prefs']]
+  // v9.4 the Chairman: Home (his own account too), his desk, the money and books, the people, and Control
+  ['home', 'Home', '🏡', ['dashboard', 'alerts', 'home', 'requests', 'pay', 'family']],
+  ['desk', 'My Desk', '', ['desk', 'allrequests', 'payments', 'programs', 'kafalat', 'expenses', 'appeals', 'meet', 'polls']],
+  ['money', 'Money', '💰', ['books', 'ledger', 'invoices', 'dues', 'familyfunds', 'statement', 'reconcile', 'reports', 'verifytx', 'qurbani']],
+  ['family', 'People', '👪', ['families', 'users', 'founders', 'chat', 'board', 'quiz']],
+  ['admin', 'Control', '⚙️', ['settings', 'council', 'rules', 'backup', 'security', 'rights', 'prefs']]
 ] : X.hasDesk?.() ? [
-  // officials: My Desk holds all their work, meetings and proposals included
+  // officials: My Desk holds all their work
   ['home', 'Home', '🏡', ['home', 'alerts']],
   ['desk', 'My Desk', '', ['desk', 'council', 'kafalat', 'expenses', 'meet', 'polls']],
   ['money', 'Money', '💰', ['pay', 'invoices', 'statement', 'verifytx', 'qurbani', 'fund']],
-  ['help', 'Support', '🤝', ['requests', 'programs', 'appeals']],
-  ['family', 'Family', '👪', ['family', 'contacts', 'board', 'chat', 'quiz', 'founders']],
+  ['help', 'Withdraw', '🤝', ['requests', 'programs', 'appeals']],
+  ['family', 'Family', '👪', ['family', 'contacts', 'chat', 'board', 'quiz', 'founders']],
   ['more', 'More', '⚙️', ['rules', 'prefs', 'rights']]
 ] : [
+  // members: what they do most, in plain words
   ['home', 'Home', '🏡', ['home', 'alerts']],
-  ['money', 'Money', '💰', ['pay', 'invoices', 'statement', 'verifytx', 'qurbani', 'polls', 'fund']],
-  ['help', 'Support', '🤝', ['requests', 'programs', 'appeals']],
-  ['family', 'Family', '👪', ['family', 'board', 'meet', 'chat', 'quiz', 'founders']],
+  ['money', 'Money', '💰', ['pay', 'invoices', 'statement', 'verifytx', 'qurbani', 'fund']],
+  ['help', 'Withdraw', '🤝', ['requests', 'programs', 'appeals']],
+  ['family', 'Family', '👪', ['family', 'chat', 'board', 'polls', 'meet', 'quiz', 'founders']],
   ['more', 'More', '⚙️', ['rules', 'prefs', 'rights']]
 ];
 function closeGroups(except) { for (const g of document.querySelectorAll('nav.tabs .grp.open')) if (g !== except) { g.classList.remove('open'); g.querySelector('.gh')?.setAttribute('aria-expanded', 'false'); } }
 addEventListener('click', e => { if (!e.target.closest?.('nav.tabs .grp')) closeGroups(); });
 // Small picture for each section, so the menu is easy to scan.
-const TAB_ICON = { verify: '🔎', programs: '🎓', appeals: '⚖️', quiz: '🧒', meet: '📹', expenses: '🎁', reconcile: '🧮', kafalat: '🤲', dashboard: '📊', payments: '💳', allrequests: '🤝', ledger: '📒', familyfunds: '👪', dues: '⏰', families: '🏠', users: '👤', polls: '🗳️', qurbani: '🐂', chat: '💬', board: '📰', founders: '⭐', alerts: '🔔', reports: '📈', rules: '📜', settings: '⚙️', backup: '💾', security: '🛡️', rights: '🔑', council: '🏛️', home: '🏡', pay: '💵', family: '👨‍👩‍👧', requests: '🤝', prefs: '🔧', fund: '📈' };
+const TAB_ICON = { verify: '🔎', programs: '🎓', appeals: '⚖️', quiz: '🧠', meet: '📹', expenses: '🎁', reconcile: '🧮', kafalat: '🤲', dashboard: '📊', payments: '💳', allrequests: '🤝', ledger: '📒', familyfunds: '👪', dues: '⏰', families: '🏠', users: '👤', polls: '🗳️', qurbani: '🐂', chat: '💬', board: '📰', founders: '⭐', alerts: '🔔', reports: '📈', rules: '📜', settings: '⚙️', backup: '💾', security: '🛡️', rights: '🔑', council: '🏛️', home: '🏡', pay: '💵', family: '👨‍👩‍👧', requests: '🤝', prefs: '🔧', fund: '📈' };
 // Bring the open section into view in the tab bar (sideways on a phone, up and down in the side menu on a computer).
 function showTab(a) {
   const nav = a.closest('nav.tabs'); if (!nav) return;
-  if (nav.scrollWidth > nav.clientWidth + 2) { const r = a.getBoundingClientRect(), n = nav.getBoundingClientRect(); if (r.left < n.left + 8 || r.right > n.right - 8) nav.scrollLeft += (r.left + r.width / 2) - (n.left + n.width / 2); }
+  // v9.4: on a sideways bar the section sits in its group's drop-down, so keep the group button in view (not the hidden link)
+  if (nav.scrollWidth > nav.clientWidth + 2) { const g = a.closest('.grp') || a, r = g.getBoundingClientRect(), n = nav.getBoundingClientRect(); if (!r.width) return; if (r.left < n.left + 8 || r.right > n.right - 8) nav.scrollLeft += (r.left + r.width / 2) - (n.left + n.width / 2); }
   if (nav.scrollHeight > nav.clientHeight + 2) { const r = a.getBoundingClientRect(), n = nav.getBoundingClientRect(); if (r.top < n.top || r.bottom > n.bottom) nav.scrollTop += (r.top + r.height / 2) - (n.top + n.height / 2); }
 }
 // A mouse wheel over the tab bar scrolls it sideways (on a computer the bar would not move otherwise).
@@ -337,7 +341,7 @@ function render() {
   const header = `<header class="top"><button type="button" class="menu" data-act="navMenu" aria-label="All sections">${icon('menu', 22)}</button><img src="logo.svg" alt="" width="30" height="30" style="border-radius:8px"><span class="nm">${esc(c.fundName)}</span><a href="#prefs" class="me" aria-label="Settings">${avatar({ uid: uid(), name: S.me.name }, 30)}<span class="sm">${esc(S.me.name || '')} · ${esc(roleLabel(S.me))}</span></a><button type="button" class="lng" data-act="lang" aria-label="${LANG === 'ur' ? 'English' : 'اردو'}">${LANG === 'ur' ? 'EN' : 'اردو'}</button></header>`;
   const tabLabel = Object.fromEntries(tabs.filter(t => t !== '|').map(t => [t[0], t[1]]));
   const link = k => `<a href="#${k}" data-tab="${k}"><span class="ti" aria-hidden="true">${icon(TAB_ICON_NAME[k] || 'file', 18)}</span><span class="tl">${tabLabel[k]}</span>${k === 'alerts' && nAlerts ? ` <b class="dot">${nAlerts}</b>` : ''}${k === 'desk' && nDesk ? ` <b class="dot">${nDesk}</b>` : ''}</a>`;
-  const used = new Set(), groups = NAV_GROUPS(isAdmin(), isCouncil(), !!S.me?.founder).map(([g, label, icon, ks]) => { const list = ks.filter(k => tabLabel[k] && !used.has(k)); list.forEach(k => used.add(k)); return [g, label, icon, list]; });
+  const used = new Set(), groups = NAV_GROUPS(isAdmin(), isCouncil(), !!S.me?.founder).map(([g, label, icon, ks]) => { const list = ks.filter(k => tabLabel[k] && !used.has(k) && (k !== 'rights' || X.rightsNeeded?.() !== false)); list.forEach(k => used.add(k)); return [g, label, icon, list]; });
   const rest = keys.filter(k => !used.has(k)); if (rest.length) groups[groups.length - 1][3].push(...rest);
   const navHtml = `<nav class="tabs" aria-label="Sections">${groups.filter(g => g[3].length).map(([g, label, icon, list]) => `<div class="grp${list.length === 1 ? ' single' : ''}" data-g="${g}"><button type="button" class="gh" data-act="navGroup" aria-expanded="false" aria-haspopup="true"><span class="ti" aria-hidden="true">${ICON(GROUP_ICON_NAME[g] || 'more', 18)}</span><span class="tl">${label}</span>${g === 'home' && nAlerts ? ` <b class="dot">${nAlerts}</b>` : ''}${g === 'desk' && nDesk ? ` <b class="dot">${nDesk}</b>` : ''}<span class="car" aria-hidden="true">${ICON('chevron', 14)}</span></button><div class="dd">${list.map(link).join('')}</div></div>`).join('')}</nav>`;
   const quick = isAdmin() ? ['dashboard', 'desk', 'payments', 'chat'] : X.hasDesk?.() ? ['home', 'desk', 'pay', 'chat'] : ['home', 'pay', 'requests', 'chat'];
@@ -352,7 +356,14 @@ function render() {
     S.shell = shell;
     const nav1 = $('nav.tabs'); if (nav1) { nav1.scrollLeft = sx; nav1.scrollTop = sy; }
   }
-  $('#main').innerHTML = (VIEWS[v] || VIEWS.home)();
+  // v9.4: a row of tabs or chips that the user scrolled sideways keeps its place when the page redraws (no jump back)
+  const m0 = $('#main'), sameView = S.lastRendered === v, keepX = [];
+  if (m0 && sameView) { const all = m0.querySelectorAll('*'); for (let i = 0; i < all.length; i++) if (all[i].scrollLeft > 0 || all[i].scrollTop > 0 && all[i] !== m0 && getComputedStyle(all[i]).overflowY !== 'visible') keepX.push([i, all[i].className, all[i].scrollLeft, all[i].scrollTop]); }
+  const wy = window.scrollY;
+  m0.innerHTML = (VIEWS[v] || VIEWS.home)();
+  if (keepX.length) { const all = m0.querySelectorAll('*'); for (const [i, cls, x, y] of keepX) { const el = all[i]; if (el && el.className === cls) { el.scrollLeft = x; el.scrollTop = y; } } }
+  if (sameView && Math.abs(window.scrollY - wy) > 2) window.scrollTo(0, wy);
+  S.lastRendered = v;
   for (const a of document.querySelectorAll('nav.tabs a[data-tab],nav.bbar a[data-tab]')) { if (a.dataset.tab === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const nChat = X.chatUnread ? X.chatUnread() : 0;
   for (const el of document.querySelectorAll('nav.tabs a[data-tab="chat"],nav.bbar a[data-tab="chat"]')) { let b = el.querySelector('.cdot'); if (nChat && v !== 'chat') { if (!b) { b = document.createElement('b'); b.className = 'dot cdot'; el.append(b); } b.textContent = nChat; } else b?.remove(); }
@@ -517,8 +528,8 @@ function personRow(p, admin) {
 
 VIEWS.requests = () => {
   const rs_ = S.requests.filter(r => r.uid === uid()).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-  return `<div class="head"><h2>My family support requests</h2><button class="pri" data-act="newRequest">+ New request</button></div>
-  <div class="card">${rs_.map(r => requestRow(r, false)).join('') || '<p class="mute">You have not sent any request.</p>'}</div>`;
+  return `<div class="head"><h2>My withdrawals</h2><button class="pri" data-act="newRequest">+ New withdrawal</button></div>
+  <div class="card">${rs_.map(r => requestRow(r, false)).join('') || '<p class="mute">You have not made any withdrawal yet.</p>'}</div>`;
 };
 const STATUS_TAG = { pending: '<span class="tag acc">Pending</span>', paid: '<span class="tag ok">Approved & paid</span>', rejected: '<span class="tag bad">Not approved</span>', cancelled: '<span class="tag">Cancelled</span>', approved: '<span class="tag ok">Approved</span>' };
 function requestRow(r, admin) {
@@ -526,7 +537,7 @@ function requestRow(r, admin) {
   const who = r.outside ? (r.outsider?.name || r.personName || '') : (p?.fullName || r.personName || '');
   const vt = r.vote && admin ? X.voteTag?.(r) || '' : '';
   return `<div class="li${admin ? ' tap' : ''}" ${admin ? `data-review="${esc(r.id)}" tabindex="0" role="button"` : ''}><div class="t"><b>${esc(OCC[r.occasion] || r.occasion)}</b> <span>for</span> ${esc(who)}${r.outside ? '<span class="tag acc">Outside the family</span>' : ''}${r.raisedFor ? '<span class="tag">Raised for them</span>' : ''}${r.chairDecision ? '<span class="tag acc">Chairman\'s decision</span>' : ''}${STATUS_TAG[r.status] || ''}${vt}
-   <div class="sm"><span>Asked</span> <b class="num">${rs(r.amountNeeded || 0)}</b>${admin && r.suggested && r.status === 'pending' ? ` · 🤖 <span>Common fund can add</span> <b class="num">${rs(r.suggested.common)}</b>` : ''}${r.approvedAmount ? ` · <span>Approved</span> <b class="num ok">${rs(r.approvedAmount)}</b>` : ''}</div>
+   <div class="sm"><span>Asked</span> <b class="num">${rs(r.amountNeeded || 0)}</b>${admin && r.suggested && r.status === 'pending' && !X.ownCase?.(r) ? ` · 🤖 <span>Common fund can add</span> <b class="num">${rs(r.suggested.common)}</b>` : ''}${r.approvedAmount ? ` · <span>Approved</span> <b class="num ok">${rs(r.approvedAmount)}</b>` : ''}</div>
    <div class="mute sm"><span class="dt">${esc(fdt(r.createdAt))}</span>${admin ? ' · <span>by</span> ' + esc(userName(r.uid)) : ''}${r.details ? ' · ' + esc(r.details.slice(0, 80)) : ''}</div>
    ${r.decidedAt ? `<div class="mute xs"><span>${r.status === 'rejected' ? 'Decided' : 'Approved'}</span>: <span class="dt">${esc(fdt(r.decidedAt))}</span>${r.decidedByVoters ? ' · <span>by the voters</span>' : ''}</div>` : ''}
    ${r.adminNote && admin ? `<div class="sm">Chairman: ${esc(r.adminNote)}</div>` : ''}${r.status === 'paid' ? (r.receivedAt ? `<div class="xs ok">✅ <span>Money received, confirmed by the member</span> <span class="dt">${esc(fdt(r.receivedAt))}</span></div>` : !admin && r.uid === uid() ? `<div><button class="sm pri" data-act="receivedOk" data-r="${esc(r.id)}">✅ I received the money</button></div>` : `<div class="xs mute">⏳ <span>Waiting for the member to confirm the money arrived</span></div>`) : ''}${!admin ? (X.memberStatus?.(r) || '') : ''}${!admin && r.uid === uid() && ['paid', 'rejected', 'approved', 'declined'].includes(r.status) ? `<div><button class="sm" data-act="apNew" data-about="${esc(r.id)}">⚖️ Object to this decision</button></div>` : ''}</div>
@@ -704,14 +715,14 @@ async function savePerson(form) {
 function requestForm() {
   const ps = fundPersons().sort((a, b) => a.fullName < b.fullName ? -1 : 1);
   if (!ps.length) { toast('First add your family record. Help is only for people in the record.'); location.hash = 'family'; return; }
-  openDialog(`<form data-form="request" class="dlg" style="padding:0"><div class="dh"><h3>Request family support</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+  openDialog(`<form data-form="request" class="dlg" style="padding:0"><div class="dh"><h3>Withdraw money</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
    ${field('rqP', 'For whom', `<select id="rqP">${opt('', '')}${ps.map(p => opt(p.id, `${p.fullName} — ${p.relation}${p.isMember ? '' : ' (not a fund member)'}${p.verified ? '' : ' (not verified yet)'}`)).join('')}</select>`)}
    ${field('rqO', 'Occasion', `<select id="rqO">${opt('', '')}${Object.entries(OCC).map(([k, v]) => opt(k, v)).join('')}</select>`)}
    ${field('rqA', 'Total amount needed (Rs)', inp('rqA', '', 'type="number" inputmode="numeric" min="1"'))}
    <div id="rqPW" class="hidden">${field('rqPA', 'Part to take from my own personal fund (Rs)', inp('rqPA', '', 'type="number" inputmode="numeric" min="0"'))}<p class="sm mute" id="rqPI" style="margin:4px 0 0"></p></div>
    ${field('rqD', 'Details (hospital, date of marriage, what happened)', '<textarea id="rqD"></textarea>')}
    <p class="sm mute" style="margin:0">The Chairman reviews every request. Only verified family records can receive help. Your own personal fund can be used for serious medical emergencies and marriage; death help comes from the common fund.</p>
-   <p class="err" id="rqErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send request</button></div></form>`,
+   <p class="err" id="rqErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send</button></div></form>`,
   () => {
     const f = () => {
       const p = personById($('#rqP').value), occ = $('#rqO').value, ok = p && p.isMember && L.PERSONAL_OCC.includes(occ);
@@ -729,7 +740,7 @@ async function saveRequest() {
   if (pers > personalOf(p)) return err.textContent = `The personal fund has only ${rs(personalOf(p))}.`;
   try {
     await dbApi.set('requests', newId('requests'), { uid: uid(), householdId: p.householdId, personId: p.id, personName: p.fullName, occasion: occ, amountNeeded: amt, personalAmount: pers, details: det, status: 'pending', createdAt: now(), updatedAt: now() });
-    closeDialog(); toast('Request sent to the Chairman.');
+    closeDialog(); toast('Withdrawal sent for approval.');
   } catch (e) { err.textContent = friendly(e); }
 }
 
@@ -758,7 +769,8 @@ function openReceipt(id) {
    <div style="margin-top:12px;color:#5b5f66;font-size:13px">Amount</div><div class="amt num">${rs(e.amount)}</div><div style="font-style:italic;font-size:14px">${esc(L.words(e.amount))}</div>
    <div style="display:flex;justify-content:space-between;margin-top:28px;font-size:12px;color:#5b5f66"><span>______________<br>Treasurer</span><span>______________<br>${t.cash >= 0 ? 'Paid by' : 'Received by'}</span></div></div>
    <div class="row"><button class="pri" data-act="print">Print / PDF</button><button data-act="shareReceipt" data-e="${esc(e.id)}">Share</button><button data-act="pngReceipt" data-e="${esc(e.id)}">Save image</button>
-   ${isAdmin() && !e.cancelled ? `<button class="danger" data-act="cancelEntry" data-e="${esc(e.id)}">Cancel entry</button>` : ''}</div>`);
+   ${isAdmin() && !e.cancelled ? `${t.cash > 0 && e.type !== 'refund' ? `<button data-act="refundEntry" data-e="${esc(e.id)}">↩️ Refund</button><button data-act="fixEntry" data-e="${esc(e.id)}">✏️ Correct amount</button>` : ''}<button class="danger" data-act="cancelEntry" data-e="${esc(e.id)}">Cancel entry</button>` : ''}</div>
+   ${isAdmin() ? `<p class="xs mute" style="margin:6px 0 0">Nothing in the ledger is changed or deleted. A refund or a correction goes in as a new entry with your reason, so the history stays complete.</p>` : ''}`);
 }
 function receiptText(e) { return [cfg().fundName, X.receiptTitle?.(e)?.h || '', ...receiptLines(e).map(([k, v]) => `${k}: ${v}`), `Amount: ${rs(e.amount)}`, L.words(e.amount), e.cancelled ? 'CANCELLED' : ''].filter(Boolean).join('\n'); }
 async function receiptPng(e) {
@@ -795,7 +807,7 @@ VIEWS.dashboard = () => {
     ['', 'invite', '📲', 'Invite to the app', 'Send the link on WhatsApp'],
     ['#users', '', '✅', 'Approve members', pendU.length ? pendU.length + ' waiting' : 'Nobody waiting'],
     ['#payments', '', '💳', 'Verify payments', pendP.length ? pendP.length + ' waiting' : 'Nothing waiting'],
-    ['#allrequests', '', '🤝', 'Support requests', pendR.length ? pendR.length + ' waiting' : 'Nothing waiting']
+    ['#allrequests', '', '🤝', 'Withdrawals', pendR.length ? pendR.length + ' waiting' : 'Nothing waiting']
   ];
   return `<div class="hero"><div><div class="hx">Assalam-o-Alaikum, ${esc((S.me?.name || '').split(' ')[0])}</div><div class="hs">${esc(L.fmtDT(Date.now(), { noZone: true }))}</div></div><div class="hv"><span>Common fund</span><b class="num">${rs(st.total)}</b></div></div>${X.trusteeCard?.(true) || ''}${X.cakeCard?.() || ''}
   <div class="qa">${qa.map(([href, act, ic, t, sub]) => {
@@ -806,6 +818,7 @@ VIEWS.dashboard = () => {
   <div class="card"><div class="mute sm">Common fund (available for help)</div><div class="big num">${rs(st.total)}</div>
    <div class="scale"><i style="width:${Math.max(0, st.reserve / t * 100)}%;background:var(--dark)"></i><i style="width:${Math.max(0, st.pool / t * 100)}%;background:var(--acc)"></i></div>
    <div class="kpis"><div><span>Reserve (never spent)</span><b class="num">${num(st.reserve)}</b></div><div><span>Help Pool</span><b class="num">${num(st.pool)}</b></div><div><span>${st.Y} help budget left</span><b class="num">${num(st.budget)}</b></div><div><span>Help given in ${st.Y}</span><b class="num">${num(st.helped)}</b></div></div></div>
+  ${X.headsCard?.() || ''}
   <div class="kpis" style="margin-bottom:16px"><div class="card" style="margin:0"><span class="mute sm">Members' personal funds</span><b class="num" style="font-size:24px;display:block">${rs(st.personal)}</b><span class="mute xs">belongs to members, not part of the common fund</span></div>
    <div class="card" style="margin:0"><span class="mute sm">Special pool funds</span><b class="num" style="font-size:24px;display:block">${rs(st.special)}</b><span class="mute xs">${S.funds.filter(f => f.status === 'collecting').length} collecting now</span></div>
    <div class="card" style="margin:0"><span class="mute sm">Total money held</span><b class="num" style="font-size:24px;display:block">${rs(st.held)}</b><span class="mute xs">should match bank + wallets + cash</span></div>
@@ -814,7 +827,7 @@ VIEWS.dashboard = () => {
    <div class="card"><h3>Needs your attention</h3>
     <div class="li"><div class="t">Payments to verify</div><div class="a"><a href="#payments">${pendP.length}</a></div></div>
     <div class="li"><div class="t">New registrations</div><div class="a"><a href="#users">${pendU.length}</a></div></div>
-    <div class="li"><div class="t">Support requests</div><div class="a"><a href="#allrequests">${pendR.length}</a></div></div>
+    <div class="li"><div class="t">Withdrawals</div><div class="a"><a href="#allrequests">${pendR.length}</a></div></div>
     <div class="li"><div class="t">Family records to verify</div><div class="a"><a href="#families">${unv.length}</a></div></div>
     <div class="li"><div class="t">Duplicate CNIC / B-Form numbers</div><div class="a ${dups.length ? 'bad' : ''}">${dups.length}</div></div>
     ${dups.slice(0, 5).map(([a, b]) => `<div class="sm bad">${esc(a.idNumber)}: ${esc(a.fullName)} & ${esc(b.fullName)}</div>`).join('')}
@@ -951,7 +964,7 @@ async function saveEntry(form, btn) {
 VIEWS.allrequests = () => {
   const order = { pending: 0, paid: 1, rejected: 2, cancelled: 3 };
   const list = S.requests.slice().sort((a, b) => (order[a.status] - order[b.status]) || ((b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
-  return `<div class="head"><h2>Support requests</h2><button class="pri" data-act="newRequest">+ Offer support to a family member</button></div><p class="mute sm" style="margin-top:0">🤖 For every request the system checks the fund and suggests an amount. You decide (and the voters, above the voting limit).</p><div class="card">${list.map(r => requestRow(r, true)).join('') || '<p class="mute">No requests yet.</p>'}</div>`;
+  return `<div class="head"><h2>Withdrawals</h2><button class="pri" data-act="newRequest">+ New withdrawal for a family member</button></div><p class="mute sm" style="margin-top:0">🤖 For every request the system checks the fund and suggests an amount. You decide (and the voters, above the voting limit).</p><div class="card">${list.map(r => requestRow(r, true)).join('') || '<p class="mute">No withdrawals yet.</p>'}</div>`;
 };
 function reviewRequest(id) {
   const r = S.requests.find(x => x.id === id); if (!r) return;
@@ -982,6 +995,8 @@ async function approveReq(id, btn) {
   if (com > 0) {
     const el = L.eligibility(c, st, p, r.occasion, 0, S.entries);
     if (com > st.pool) return err.textContent = `The Help Pool has only ${rs(st.pool)}.`;
+    { const hm = L.headMsg(c, S.entries, st, r.occasion, r.outside, com); if (hm) return err.textContent = hm; }
+    if (com > L.caseCeiling(c, st)) return err.textContent = `No single case can take more than ${rs(L.caseCeiling(c, st))} (${Math.round((c.caseMaxPct ?? 0.2) * 100)}% of the Help Pool), so the fund can still meet the next emergency. The % is in Fund settings.`;
     if (!ov && (!el.ok || com > el.max)) return err.textContent = el.ok ? `The maximum from the common fund is ${rs(el.max)}. Tick the special approval box to go above it.` : `${el.reason} Tick the special approval box only if all Trustees agreed.`;
   }
   await busy(btn, async () => {
@@ -990,14 +1005,15 @@ async function approveReq(id, btn) {
       if (pers > 0) ids.push(await addEntry({ id: id + '-p', type: 'persWithdraw', date: today(), amount: pers, personId: p.id, occasion: r.occasion, requestId: id, note: `Request ${code}: from own fund` }));
       if (com > 0) ids.push(await addEntry({ id: id + '-h', type: 'help', date: today(), amount: com, personId: p.id, occasion: r.occasion, requestId: id, override: ov, note: `Request ${code}` }));
       await dbApi.update('requests', id, { status: 'paid', approvedAmount: pers + com, entryIds: ids, adminNote: note, decidedAt: now(), decidedBy: uid(), updatedAt: now() });
-      X.notify?.(r.uid, 'Your family support was approved', `${OCC[r.occasion] || ''} for ${p.fullName}: ${rs(pers + com)} paid${pers && com ? ` (${rs(pers)} from the personal fund, ${rs(com)} from the common fund)` : ''}.`, 'request');
+      await X.autoRaise?.(r, p, pers + com);
+      X.notify?.(r.uid, 'Your withdrawal was approved', `${OCC[r.occasion] || ''} for ${p.fullName}: ${rs(pers + com)} paid${pers && com ? ` (${rs(pers)} from the personal fund, ${rs(com)} from the common fund)` : ''}.`, 'request');
       closeDialog(); toast('Payment recorded. Receipt created.'); setTimeout(() => openReceipt(ids[ids.length - 1]), 400);
     } catch (e) { err.textContent = friendly(e); }
   });
 }
 async function rejectReq(id) {
   const note = $('#rvNote').value.trim(); if (!note) return $('#rvErr').textContent = 'Write a short reason in the note.';
-  try { const r = S.requests.find(x => x.id === id); await dbApi.update('requests', id, { status: 'rejected', adminNote: note, decidedAt: now(), decidedBy: uid(), updatedAt: now() }); X.notify?.(r.uid, 'Your family support request was not approved', note, 'request'); closeDialog(); toast('Request marked as not approved.'); } catch (e) { $('#rvErr').textContent = friendly(e); }
+  try { const r = S.requests.find(x => x.id === id); await dbApi.update('requests', id, { status: 'rejected', adminNote: note, decidedAt: now(), decidedBy: uid(), updatedAt: now() }); X.notify?.(r.uid, 'Your withdrawal was not approved', note, 'request'); closeDialog(); toast('Withdrawal marked as not approved.'); } catch (e) { $('#rvErr').textContent = friendly(e); }
 }
 
 
@@ -1179,7 +1195,10 @@ VIEWS.settings = () => {
    ${field('sMO', 'Members with more overdue months than this cannot get help', inp('sMO', c.maxOverdueMonths, 'type="number"'))}</div>
    <p class="sm mute" style="margin:10px 0 4px">Pay the reduced monthly amount if the person's status is:</p><div class="row">${Object.entries(STATUSES).filter(([k]) => k !== 'child').map(([k, v]) => `<label class="chk" style="margin-right:12px"><input type="checkbox" data-red="${k}"${c.reducedStatuses.includes(k) ? ' checked' : ''}> ${esc(v)}</label>`).join('')}</div><p class="sm mute" style="margin:4px 0 0">Anyone under 18 always pays the reduced amount.</p>
    <h3 style="margin:20px 0 8px">How the common fund is used</h3><div class="fs">
-   ${field('sRes', 'Share of the common fund kept in Reserve (%)', inp('sRes', Math.round(c.reservePct * 100), 'type="number"'))}${field('sBud', 'Yearly help budget (% of Help Pool)', inp('sBud', Math.round(c.budgetPct * 100), 'type="number"'))}
+   ${field('sYI', 'Yearly limit: share of the year\'s new money (%)', inp('sYI', Math.round((c.yearIncomePct ?? 0.6) * 100), 'type="number" min="0" max="100"'))}${field('sSV', 'Yearly limit: share of earlier savings (%)', inp('sSV', Math.round((c.savingsPct ?? 0.05) * 100), 'type="number" min="0" max="50"'))}
+   ${field('sHM', 'Marriage head (parts of the yearly limit)', inp('sHM', Math.round((c.headPct?.marriage ?? 0.15) * 100), 'type="number" min="0" max="100"'))}${field('sHD', 'Medical head (parts)', inp('sHD', Math.round((c.headPct?.medical ?? 0.25) * 100), 'type="number" min="0" max="100"'))}
+   ${field('sHO', 'Others head: death, help outside, expenses (parts)', inp('sHO', Math.round((c.headPct?.other ?? 0.20) * 100), 'type="number" min="0" max="100"'))}${field('sRes', 'Reserve: share of every gift to the common fund, never spent (%)', inp('sRes', Math.round((c.reservePct ?? 0.4) * 100), 'type="number" min="40" max="90"'))}
+   ${field('sRoll', 'Unspent money moved to the Reserve at the year\'s end (%)', inp('sRoll', Math.round((c.rolloverPct ?? 0.5) * 100), 'type="number" min="0" max="100"'))}${field('sBud', 'Yearly help budget (% of Help Pool)', inp('sBud', Math.round(c.budgetPct * 100), 'type="number"'))}
    ${field('sMax', 'Help per household per year (times)', inp('sMax', c.maxHelpsPerHousehold, 'type="number"'))}${field('sNM', 'Family who are not fund members get this share of the limits (%)', inp('sNM', Math.round(c.nonMemberFactor * 100), 'type="number"'))}
    ${field('sInfl', 'Yearly rise of help limits, default (%)', inp('sInfl', +(c.defaultInflation * 100).toFixed(2), 'type="number" step="0.1"'))}
    ${field('sOR', 'Opening Reserve (money already held)', inp('sOR', c.openingReserve, 'type="number"'))}${field('sOP', 'Opening Help Pool', inp('sOP', c.openingPool, 'type="number"'))}</div>
@@ -1193,6 +1212,8 @@ VIEWS.settings = () => {
    <h3 style="margin:20px 0 8px">Safeguards for 100 years</h3><div class="fs">
    ${field('sCap', 'Yearly limit: help paid in one year at most (% of the common fund)', inp('sCap', Math.round((c.yearCapPct ?? 0.3) * 100), 'type="number" min="1" max="100"'))}
    ${field('sProt', 'Protected part of the Help Pool, only for death and serious medical help (%)', inp('sProt', Math.round((c.protectPct ?? 0.2) * 100), 'type="number" min="0" max="90"'))}
+   ${field('sCaseMax', 'Most one case can take from the Help Pool (%), even with the Chairman\'s approval', inp('sCaseMax', Math.round((c.caseMaxPct ?? 0.2) * 100), 'type="number" min="5" max="50"'))}
+   ${field('sEmRate', 'Expected help cases a year for each 100 members (for the risk warning)', inp('sEmRate', Math.round((c.emergencyRate ?? 0.06) * 100), 'type="number" min="1" max="50"'))}
    <label class="chk"><input type="checkbox" id="sVA"${c.voteAll !== false ? ' checked' : ''}> Trustees and Council Members vote first on every support that uses the common fund (only on the common fund part)</label>
    ${field('sVote', 'If the box above is off: only common fund support above this amount goes to the voters (Rs)', inp('sVote', c.voteAbove, 'type="number" min="0"'))}
    ${field('sOut', 'Help for someone outside the family: warn above (Rs, 0 = no warning)', inp('sOut', c.outsideMax, 'type="number" min="0"'))}
@@ -1226,18 +1247,14 @@ VIEWS.settings = () => {
    ${field('sTL', 'Launch date of the offer', inp('sTL', c.trusteeLaunch || c.startDate, 'type="date"'))}
    ${field('sTMo', 'Months the offer is open', inp('sTMo', c.trusteeMonths, 'type="number" min="1" max="60"'))}</div>
    <p class="sm mute" style="margin:6px 0 0">Whoever gives the Trustee amount above to the common fund in total, from the launch date until the end of the offer, becomes a Trustee for life by themselves.</p>
-   <h3 style="margin:20px 0 8px">File route and kids quiz</h3><div class="fs">
+   <h3 style="margin:20px 0 8px">File route and daily quiz</h3><div class="fs">
    <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sPU"${c.putUpRequired !== false ? ' checked' : ''}> A member's support request is first put up by a Trustee, Council Member or Advisor</label></div>
-   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sQz"${c.quizOn !== false ? ' checked' : ''}> Kids' monthly quiz is on (runs by itself)</label></div>
-   ${field('sQzN', 'Questions a month', inp('sQzN', c.quizCount, 'type="number" min="3" max="20"'))}
-   ${field('sQzA', 'Ages who can play (from, to; under 18)', inp('sQzA', (c.quizMinAge || 5) + ', ' + Math.min(17, c.quizMaxAge || 17)))}</div>
-   ${field('sQzS', 'Seconds for each question', inp('sQzS', c.quizSeconds || 20, 'type="number" min="8" max="60"'))}
-   ${field('sQzC', 'Your own questions (optional), one a line: Question | A | B | C | D | right option number (1 to 4). Saved answers show as * and are kept hidden.', `<textarea id="sQzC" rows="3" data-notr>${esc(ownToText(c))}</textarea>`)}
-   <h3 style="margin:20px 0 8px">Birthday cakes</h3><div class="fs">
-   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sCk"${c.cakeOn ? ' checked' : ''}> A birthday cake for every member from the common fund</label></div>
-   ${field('sCkA', 'Cake amount (Rs)', inp('sCkA', c.cakeAmount, 'type="number" min="0"'))}
-   ${field('sCkD', 'Remind me this many days before', inp('sCkD', c.cakeDaysBefore, 'type="number" min="0" max="14"'))}</div>
-   <p class="sm mute" style="margin:6px 0 0">You approve each cake on the Dashboard; it is recorded as a fund expense and the family group gets a birthday greeting.</p>
+   <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sQz"${c.quizOn !== false ? ' checked' : ''}> Daily quiz for everyone is on (runs by itself)</label></div>
+   ${field('sQzN', 'Questions a day', inp('sQzN', c.quizCount, 'type="number" min="3" max="20"'))}
+   ${field('sQzA', 'Youngest age who can play', inp('sQzA', String(c.quizMinAge || 6), 'type="number" min="3" max="18"'))}</div>
+   ${field('sQzS', 'Seconds for each question', inp('sQzS', c.quizSeconds || 15, 'type="number" min="8" max="60"'))}
+   ${field('sQzC', 'Your own questions, for news and current affairs (optional), one a line: Question | A | B | C | D | right option number (1 to 4) | date (YYYY-MM-DD, optional: asked only that day). Saved answers show as * and are kept hidden.', `<textarea id="sQzC" rows="3" data-notr>${esc(ownToText(c))}</textarea>`)}
+   <div class="fs" hidden></div>
    <h3 style="margin:20px 0 8px">Time, family and chat</h3><div class="fs">
    ${field('sTM', 'Times shown in the app', `<select id="sTM">${opt('device', 'Follow each phone\'s own clock and time zone', c.timeMode)}${opt('pkt', 'Always Pakistan time (PKT)', c.timeMode)}</select>`)}
    <div><label class="chk" style="margin-top:22px"><input type="checkbox" id="sBday"${c.shareBirthdays ? ' checked' : ''}> Show upcoming birthdays (day and month only) to members</label></div>
@@ -1254,19 +1271,21 @@ VIEWS.settings = () => {
 };
 async function saveSettings() {
   const c = cfg(), n = (id, d) => { const v = $('#' + id).value; return v === '' ? d : +v; }, pct = (id, d) => Math.min(100, Math.max(0, n(id, d))) / 100;
+  if ($('#sHM') && !(pct('sHM', 15) + pct('sHD', 25) + pct('sHO', 20) > 0)) return $('#sErr').textContent = 'Give at least one head a share.';
+  if ($('#sRes') && n('sRes', 40) < 40) return $('#sErr').textContent = 'The Reserve must be at least 40%.';
   const o = { fundName: $('#sName').value.trim() || 'Family Welfare Fund', startDate: $('#sStart').value || c.startDate, chair: $('#sChair').value.trim(), treasurer: $('#sTreas').value.trim(), auditor: $('#sAud').value.trim(),
     monthlyStandard: Math.max(0, n('sMS', 1000)), monthlyReduced: Math.max(0, n('sMR', 500)), regFee: Math.max(0, n('sRF', 3000)), regFeeChild: Math.max(0, n('sRFC', 0)), commonPct: pct('sCP', 30), dueDay: Math.min(28, Math.max(1, n('sDD', 10))),
     founderFee: Math.max(0, n('sFF', 100000)), votingFee: Math.max(0, n('sVF', 200000)), bigDonation: Math.max(0, n('sBD', 25000)), maxOverdueMonths: Math.max(0, n('sMO', 2)), reducedStatuses: $$('[data-red]').filter(i => i.checked).map(i => i.dataset.red),
-    defaultInflation: n('sInfl', c.defaultInflation * 100) / 100, reservePct: pct('sRes', 30), budgetPct: pct('sBud', 75), maxHelpsPerHousehold: Math.max(1, n('sMax', 2)), nonMemberFactor: pct('sNM', 25),
+    defaultInflation: n('sInfl', c.defaultInflation * 100) / 100, headPct: { marriage: pct('sHM', 15), medical: pct('sHD', 25), other: pct('sHO', 20) }, reservePct: Math.max(0.4, pct('sRes', 40)), yearIncomePct: pct('sYI', 60), savingsPct: Math.min(0.5, pct('sSV', 5)), rolloverPct: pct('sRoll', 50), budgetPct: pct('sBud', 75), maxHelpsPerHousehold: Math.max(1, n('sMax', 2)), nonMemberFactor: pct('sNM', 25),
     openingReserve: n('sOR', 0), openingPool: n('sOP', 0), inflation: { ...c.inflation }, occasions: {}, updatedAt: now(), updatedBy: uid(),
-    yearCapPct: pct('sCap', 30), protectPct: Math.min(0.9, pct('sProt', 20)), voteAbove: Math.max(0, n('sVote', 100000)), outsideMax: Math.max(0, n('sOut', 0)), councilYearly: c.councilYearly, councilYearlyOn: $('#sCYon').checked, advisorYearly: Math.max(0, n('sAY', 100000)), advisorsVote: $('#sAV').checked, councilVotes: $('#sCV').checked, putUpRequired: $('#sPU').checked, quizOn: $('#sQz').checked, quizCount: Math.min(20, Math.max(3, n('sQzN', 10))), quizPrizes: [], quizBudget: 0,
-    quizMinAge: Math.max(3, +($('#sQzA').value.split(/[,،]/)[0] || 5) || 5), quizMaxAge: Math.min(17, +($('#sQzA').value.split(/[,،]/)[1] || 17) || 17), quizOwn: textToOwn($('#sQzC').value, c), quizCustom: '', quizSeconds: Math.min(60, Math.max(8, n('sQzS', 20))),
+    yearCapPct: pct('sCap', 30), protectPct: Math.min(0.9, pct('sProt', 20)), caseMaxPct: Math.min(0.5, Math.max(0.05, pct('sCaseMax', 20))), emergencyRate: Math.min(0.5, Math.max(0.01, pct('sEmRate', 6))), voteAbove: Math.max(0, n('sVote', 100000)), outsideMax: Math.max(0, n('sOut', 0)), councilYearly: c.councilYearly, councilYearlyOn: $('#sCYon').checked, advisorYearly: Math.max(0, n('sAY', 100000)), advisorsVote: $('#sAV').checked, councilVotes: $('#sCV').checked, putUpRequired: $('#sPU').checked, quizOn: $('#sQz').checked, quizCount: Math.min(20, Math.max(3, n('sQzN', 10))), quizPrizes: [], quizBudget: 0,
+    quizMinAge: Math.min(18, Math.max(3, +($('#sQzA').value.split(/[,،]/)[0] || 6) || 6)), quizMaxAge: 120, quizOwn: textToOwn($('#sQzC').value, c), quizCustom: '', quizSeconds: Math.min(60, Math.max(8, n('sQzS', 15))),
     verifyNeed: +($('#sVN')?.value || 1) === 2 ? 2 : 1, medExcluded: $$('[data-mx]').filter(x => x.checked).map(x => x.dataset.mx),
     stageDays: { verify: Math.max(0.25, n('sSdV', 3)), advise: Math.max(0.25, n('sSdA', 2)), review: Math.max(0.25, n('sSdR', 3)), vote: Math.max(0.25, n('sSdO', 5)), chair: Math.max(0.25, n('sSdC', 7)) }, marriageLeadDays: Math.max(0, n('sMLd', 75)), opLeadDays: Math.max(0, n('sOLd', 3)),
     authority: { advisor: Math.min(100, Math.max(0, n('sAuA', 10))), council: Math.min(100, Math.max(0, n('sAuC', 20))), trustee: Math.min(100, Math.max(0, n('sAuT', 30))) },
     loanFundMin: Math.max(0, n('sLFM', 5000000)), loanMin: Math.max(0, n('sLMin', 200000)), loanMax: Math.max(n('sLMin', 200000), n('sLMax', 500000)), loanMaxMonths: Math.min(120, Math.max(1, n('sLMo', 24))),
     scholarMax: Math.max(0, n('sScM', 100000)), scholarRewardMax: Math.max(0, n('sScR', 10000)), progMonthly: Math.max(0, n('sPgM', 100000)), progKeepPct: pct('sPgK', 50), emergencyLimit: Math.max(0, n('sEmL', 50000)), invoiceStart: /^\d{4}-\d{2}$/.test($('#sInS')?.value || '') ? $('#sInS').value : '', autoInvoices: $('#sInv') ? $('#sInv').checked : true, expenseFundMin: Math.max(0, n('sExM', 5000000)), expTwoAbove: Math.max(0, n('sExT', 25000)), invoiceDays: Math.min(90, Math.max(1, n('sInD', 15))),
-    cakeOn: $('#sCk').checked, cakeAmount: Math.max(0, n('sCkA', 2000)), cakeDaysBefore: Math.min(14, Math.max(0, n('sCkD', 3))),
+    cakeOn: false,
     trusteeOfferOn: $('#sTO').checked, trusteeLaunch: /^\d{4}-\d{2}-\d{2}$/.test($('#sTL').value) ? $('#sTL').value : '', trusteeMonths: Math.min(60, Math.max(1, n('sTMo', 6))),
     rankColors: L.RANKS.map((x, i) => /^#[0-9a-f]{6}$/i.test($('#sRC' + i).value) ? $('#sRC' + i).value : c.rankColors[i]), chatPriv: Object.fromEntries(Object.keys(L.CHAT_PRIV).map(k => [k, Math.min(7, Math.max(0, +$('#sCP_' + k).value || 0))])), voteAll: $('#sVA').checked, famScope: $('#sFS').value === 'all' ? 'all' : 'close', commonForPersonal: $('#sCFP').checked,
     goal: Math.max(1, n('sGoal', 10000000)), goalYears: Math.min(100, Math.max(1, n('sGoalY', 20))), timeMode: $('#sTM').value === 'pkt' ? 'pkt' : 'device', shareBirthdays: $('#sBday').checked, shareTree: $('#sTree').checked,
@@ -1343,11 +1362,38 @@ document.addEventListener('click', async ev => {
     if (a === 'lang') return setLang(LANG === 'ur' ? 'en' : 'ur');
     if (a === 'newRequest') return X.requestForm ? X.requestForm() : requestForm();
     if (a === 'receivedOk') { if (!confirmLocal('Confirm that the money has reached you?')) return; await dbApi.update('requests', t.dataset.r, { receivedAt: now(), updatedAt: now() }); return toast('JazakAllah. The Chairman can see that it arrived.'); }
-    if (a === 'cancelRequest') { await dbApi.update('requests', t.dataset.r, { status: 'cancelled', updatedAt: now() }); return toast('Request cancelled.'); }
+    if (a === 'cancelRequest') { await dbApi.update('requests', t.dataset.r, { status: 'cancelled', updatedAt: now() }); return toast('Withdrawal cancelled.'); }
     if (a === 'print') return window.print();
     if (a === 'shareReceipt') { const e = allEntries().find(x => x.id === t.dataset.e); const text = receiptText(e); if (navigator.share) { try { await navigator.share({ title: 'Receipt', text }); } catch (x) {} } else { await navigator.clipboard.writeText(text); toast('Copied. Paste it in WhatsApp.'); } return; }
     if (a === 'pngReceipt') return receiptPng(allEntries().find(x => x.id === t.dataset.e));
     if (a === 'cancelEntry') { const ce = allEntries().find(x => x.id === t.dataset.e), cu = cfg().closedUpTo; if (ce && cu && String(ce.date) <= cu) return toast(`This entry is in a closed period (up to ${fdate(cu)}). Put it right with a correcting entry dated today.`); const why = window.prompt('Reason for cancelling this entry? (It stays in the ledger, marked cancelled.)'); if (!why) return; await dbApi.update('entries', t.dataset.e, { cancelled: true, cancelReason: why, cancelledBy: uid(), cancelledAt: now() }); closeDialog(); return toast('Entry cancelled.'); }
+    // v9.4: pay money back, or correct a wrong amount: always new entries with a reason, never an edit
+    if (a === 'refundEntry' || a === 'fixEntry') {
+      const e = allEntries().find(x => x.id === t.dataset.e); if (!e || e.cancelled) return;
+      const back = L.live(allEntries()).filter(x => x.type === 'refund' && x.refundOf === e.id).reduce((s, x) => s + x.amount, 0), max = e.amount - back;
+      if (a === 'refundEntry') {
+        if (max <= 0) return toast('This entry has already been refunded in full.');
+        const amt = Math.round(+String(window.prompt(`Refund how much? (up to ${rs(max)})`, String(max)) || '').replace(/[^0-9.]/g, '') || 0); if (!amt) return; if (amt > max) return toast(`You can refund at most ${rs(max)}.`);
+        const why = (window.prompt('Reason for the refund (kept on the record):') || '').trim(); if (!why) return toast('A reason is needed.');
+        if (!(await X.askPassword?.(`Refunding ${rs(amt)} to ${e.personName || userName(e.uid) || e.donorName || 'the payer'}. Please confirm it is you.`) ?? true)) return;
+        const f = amt / e.amount, neg = v => -Math.round((v || 0) * f);
+        try { await addEntry({ type: 'refund', amount: amt, refundOf: e.id, uid: e.uid || '', personId: e.personId || '', donorName: e.donorName || '', account: e.account || '', note: `Refund of ${e.receiptNo || e.id}: ${why.slice(0, 300)}`, mirror: { reserve: neg(e.reserve), pool: neg(e.pool), personal: neg(e.personal), common: neg(e.reserve) + neg(e.pool) } }); closeDialog(); toast('Refund recorded.'); } catch (x) { toast(friendly(x)); }
+        return;
+      }
+      if (back > 0) return toast('Part of this entry was refunded. Record a new entry instead.');
+      const amt = Math.round(+String(window.prompt(`Correct amount for this entry (now ${rs(e.amount)}):`, String(e.amount)) || '').replace(/[^0-9.]/g, '') || 0); if (!amt || amt === e.amount) return;
+      const why = (window.prompt('Reason for the correction (kept on the record):') || '').trim(); if (!why) return toast('A reason is needed.');
+      const cu = cfg().closedUpTo, date = cu && String(e.date) <= cu ? today() : e.date;
+      if (!(await X.askPassword?.(`Correcting ${rs(e.amount)} to ${rs(amt)}. Please confirm it is you.`) ?? true)) return;
+      try {
+        const { id, receiptNo, no, reserve, pool, common, personal, createdAt, cancelled, ...keep } = e;
+        const nid = await addEntry({ ...keep, date, amount: amt, correctsId: e.id, note: `Correction of ${e.receiptNo || e.id} (was ${rs(e.amount)}): ${why.slice(0, 300)}` });
+        if (date === e.date) await dbApi.update('entries', e.id, { cancelled: true, cancelReason: `Corrected to ${rs(amt)} (new entry): ${why.slice(0, 200)}`, cancelledBy: uid(), cancelledAt: now() });
+        else await addEntry({ type: 'refund', amount: e.amount, refundOf: e.id, uid: e.uid || '', personId: e.personId || '', note: `Reversal of ${e.receiptNo || e.id} for a correction (closed period): ${why.slice(0, 200)}`, mirror: { reserve: -(e.reserve || 0), pool: -(e.pool || 0), personal: -(e.personal || 0), common: -(e.reserve || 0) - (e.pool || 0) } });
+        closeDialog(); toast('Corrected: the old entry is marked and a new one is recorded.'); openReceipt(nid);
+      } catch (x) { toast(friendly(x)); }
+      return;
+    }
     if (a === 'newEntry') return entryForm();
     if (a === 'approveReq') return approveReq(t.dataset.r, t);
     if (a === 'rejectReq') return rejectReq(t.dataset.r);

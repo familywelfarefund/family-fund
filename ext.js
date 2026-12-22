@@ -115,7 +115,9 @@ export function install(ctx) {
     }
     if (ops.length) { await dbApi.batch(ops); toast(`${ops.length} fund record(s) moved to the person who manages them now.`); }
   }
+  const baseAfterX = () => { try { closeRaises(); } catch (e) {} };
   api.afterData = () => {
+    baseAfterX();
     if (!isAdmin() || !S.cfgRaw) return;
     clearTimeout(timer);
     timer = setTimeout(async () => { try { await autoNotify(); await announceDonations(); await autoTransfer(); await syncPublic(); } catch (e) { console.error(e); } }, 3000);
@@ -131,9 +133,76 @@ export function install(ctx) {
   /* ---------- member home ---------- */
   const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
   function fundsCards() {
-    const list = S.funds.filter(f => f.status === 'collecting');
-    return list.map(f => fundCard(f, true)).join('');
+    const list = S.funds.filter(f => f.status === 'collecting' && !f.direct);
+    return list.map(f => fundCard(f, true)).join('') + raiseHome();
   }
+  /* ---------- v9.4 family fund-raising for the rest of a marriage or medical case ----------
+     The money goes straight from each person to the account the member wrote in the request (JazzCash, Easypaisa,
+     bank or cash): the app only keeps the record of who gave what. It closes when the target is met or its date passes. */
+  const MTH = { jazzcash: 'JazzCash', easypaisa: 'Easypaisa', bank: 'Bank account', cash: 'Cash' };
+  S.gifts = S.gifts || {}; S.payAcct = S.payAcct || {};
+  const watchRaise = f => {
+    if (!f?.direct || S.gifts[f.id] !== undefined) return;
+    S.gifts[f.id] = [];
+    S.dataUnsub.push(dbApi.listenSub('specialFunds', f.id, 'gifts', d => { S.gifts[f.id] = d; (S.giftsOk = S.giftsOk || {})[f.id] = true; schedule(); closeRaises(); redrawRaise(f.id); }, () => {}));
+    S.dataUnsub.push(dbApi.listenSub('specialFunds', f.id, 'pay', d => { S.payAcct[f.id] = d.find(x => x.id === 'acct') || null; schedule(); redrawRaise(f.id); }, () => {}));
+  };
+  const raised = f => (S.gifts[f.id] || []).reduce((a, g) => a + (+g.amount || 0), 0);
+  // whether the fund-raising is still running: closed by the Chairman, the target met, or the date passed
+  api.raiseState = f => { const got = f.status === 'collecting' ? raised(f) : (+f.raised || raised(f)); const met = f.target > 0 && got >= f.target, over = f.deadline && today() > f.deadline;
+    return { got, open: f.status === 'collecting' && !met && !over, met, over }; };
+  const ts2 = d => d?.toDate ? d.toDate().getTime() : d?.seconds ? d.seconds * 1000 : d?.__ts || 0;
+  function raiseHome() {
+    const all = S.funds.filter(f => f.direct); all.forEach(watchRaise);
+    const open = all.filter(f => api.raiseState(f).open), done = all.filter(f => !api.raiseState(f).open).sort((a, b) => ts2(b.closedAt || b.createdAt) - ts2(a.closedAt || a.createdAt)).slice(0, 3);
+    if (!open.length && !done.length) return '';
+    const row = f => { const s = api.raiseState(f), pct = f.target ? Math.min(100, Math.round(s.got / f.target * 100)) : 0;
+      return `<div class="li tap" data-act="raiseOpen" data-id="${esc(f.id)}" role="button" tabindex="0"><div class="t" style="flex:1"><b data-notr>${esc(f.title)}</b><div class="bar" style="margin:4px 0"><i style="width:${pct}%"></i></div>
+        <div class="xs mute"><span class="num">${rs(s.got)}</span> <span>of</span> <span class="num">${rs(f.target)}</span>${s.open ? (f.deadline ? ` · <span>until</span> ${esc(fdate(f.deadline))}` : '') : s.met ? ' · <span>target met</span>' : ' · <span>closed</span>'}</div></div>${s.open ? tag('Open', 'ok') : tag('Done')}</div>`; };
+    return `<div class="card"><h3>🤝 Family fund-raising</h3>${open.map(row).join('')}${done.length ? `<div class="xs mute" style="margin:8px 0 2px">Last three finished</div>${done.map(row).join('')}` : ''}</div>`;
+  }
+  api.raiseHome = raiseHome;
+  // the Chairman's app closes a fund-raising once its target is met or its date has passed, and keeps the total on record
+  const closing = new Set();
+  function closeRaises() {
+    if (!isAdmin()) return;
+    for (const f of S.funds.filter(x => x.direct && x.status === 'collecting')) {
+      watchRaise(f); if (!S.giftsOk?.[f.id] || closing.has(f.id)) continue;
+      const s = api.raiseState(f); if (s.open) continue; closing.add(f.id);
+      dbApi.update('specialFunds', f.id, { status: 'closed', raised: s.got, gifts: (S.gifts[f.id] || []).length, closedWhy: s.met ? 'met' : 'date', closedAt: now() })
+        .then(() => { if (f.beneficiaryUid) api.notify(f.beneficiaryUid, '🤝 Family fund-raising closed', `${f.title}: ${rs(s.got)} was given${s.met ? ', and the target was met' : ''}. JazakAllah.`, 'fund', 'raiseC-' + f.id); }).catch(() => closing.delete(f.id));
+    }
+  }
+  ACT.raiseOpen = t => raiseDialog(t.dataset.id);
+  // keep an open fund-raising up to date as gifts come in, unless the person is typing in it
+  let raiseShown = '';
+  const redrawRaise = id => { if (raiseShown !== id || !document.querySelector('[data-raise="' + id + '"]')) return; const a = document.activeElement; if (a && a.closest?.('[data-form=raiseGift]') && a.value) return; raiseDialog(id); };
+  function raiseDialog(id) {
+    const f = S.funds.find(x => x.id === id); if (!f) return; watchRaise(f);
+    const s = api.raiseState(f), acct = S.payAcct[f.id], gifts = (S.gifts[f.id] || []).slice().sort((a, b) => ts2(b.at) - ts2(a.at)), mine = f.beneficiaryUid === uid();
+    const acc = !acct ? '<p class="xs mute">Ask the family member how to send it.</p>' : acct.method === 'cash' ? '<p class="sm">💵 <span>Give it by hand, in cash.</span></p>'
+      : `<div class="kv sm" style="color:inherit"><span>Send by</span><span>${esc(MTH[acct.method] || acct.method)}</span>${acct.bank ? `<span>Bank</span><span data-notr>${esc(acct.bank)}</span>` : ''}<span>Account holder</span><span data-notr>${esc(acct.title || '')}</span><span>Account number</span><span class="num" data-notr>${esc(acct.number || '')}</span>${acct.iban ? `<span>IBAN</span><span class="num" data-notr>${esc(acct.iban)}</span>` : ''}</div>`;
+    raiseShown = f.id;
+    openDialog(`<div class="dh" data-raise="${esc(f.id)}"><h3 data-notr>${esc(f.title)}</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+      <p class="sm" style="margin-top:0">${esc(f.purpose || '')}</p>
+      <div class="big num" style="font-size:28px">${rs(s.got)}</div><div class="mute sm"><span>given of</span> ${rs(f.target)}${s.open && f.target > s.got ? ` · <b>${rs(f.target - s.got)}</b> <span>still needed</span>` : ''} · ${gifts.length} <span>gift(s)</span>${f.deadline ? ` · <span>until</span> ${esc(fdate(f.deadline))}` : ''}</div>
+      ${s.open ? `<div class="info"><b>How to give</b>${acc}<p class="xs mute keep" style="margin:6px 0 0">The money goes straight to the family member, not through the fund. After you send it, write it here so the record is complete.</p></div>
+        <form data-form="raiseGift" data-id="${esc(f.id)}"><div class="fs">${field('rgA', 'Amount you gave (Rs)', inp('rgA', '', 'type="number" min="100" inputmode="numeric" required'))}${field('rgM', 'How you sent it', `<select id="rgM">${Object.entries(MTH).map(([k, l]) => opt(k, l, acct?.method)).join('')}</select>`)}</div>
+        <p class="err" id="rgErr"></p><button class="pri">I have given this</button></form>`
+      : `<div class="banner sm">${s.met ? '✅ The target was met. JazakAllah to everyone who gave.' : '⏹️ This fund-raising has closed.'}</div>`}
+      <h4 style="margin:14px 0 6px">Record of gifts</h4>${gifts.map(g => `<div class="li"><div class="t"><b data-notr>${esc(g.name || '')}</b> <span class="xs mute">${esc(MTH[g.method] || '')} · <span class="dt">${esc(fdate(new Date(ts2(g.at) || Date.now()).toISOString().slice(0, 10)))}</span></span>${g.confirmed ? ' <span class="tag ok">Received</span>' : (mine || isAdmin()) ? ` <button type="button" class="sm" data-act="raiseGot" data-f="${esc(f.id)}" data-g="${esc(g.id)}">Mark received</button>` : ''}</div><div class="a num">${rs(g.amount)}</div></div>`).join('') || '<p class="mute sm">No gifts written yet.</p>'}
+      ${isAdmin() && f.status === 'collecting' ? `<div class="row" style="margin-top:10px"><button data-act="fundToggle" data-id="${esc(f.id)}">Close the fund-raising</button></div>` : ''}`);
+  }
+  FORM.raiseGift = async form => {
+    const f = S.funds.find(x => x.id === form.dataset.id), amt = Math.round(+$('#rgA').value || 0), err = $('#rgErr');
+    if (!f || !api.raiseState(f).open) return err.textContent = 'This fund-raising has closed.';
+    if (!(amt >= 100)) return err.textContent = 'Write the amount you gave.';
+    try { await dbApi.setSub('specialFunds', f.id, 'gifts', newId('gifts'), { uid: uid(), name: S.me?.name || '', amount: amt, method: $('#rgM').value, confirmed: false, at: now() });
+      if (f.beneficiaryUid && f.beneficiaryUid !== uid()) api.notify(f.beneficiaryUid, '🤝 A family gift', `${S.me?.name || ''} wrote that they gave ${rs(amt)} for ${f.title}. Please check and mark it received.`, 'fund');
+      toast('JazakAllah. Your gift is on the record.'); raiseDialog(f.id); } catch (e) { err.textContent = friendly(e); }
+  };
+  ACT.raiseGot = async t => { const g = (S.gifts[t.dataset.f] || []).find(x => x.id === t.dataset.g); if (!g) return; const { id, ...rest } = g;
+    try { await dbApi.setSub('specialFunds', t.dataset.f, 'gifts', id, { ...rest, confirmed: true }); toast('Marked received.'); raiseDialog(t.dataset.f); } catch (e) { toast(friendly(e)); } };
   VIEWS.home = () => {
     const c = cfg(), d = new Date(), E = allEntries(), ps = fundPersons().sort((a, b) => a.fullName < b.fullName ? -1 : 1);
     const mems = ps.filter(p => p.isMember), non = ps.filter(p => !p.isMember && !p.deathDate);
@@ -144,7 +213,7 @@ export function install(ctx) {
     const pend = S.requests.filter(r => r.uid === uid() && r.status === 'pending').length, pp = S.payments.filter(p => p.status === 'pending').length;
     const alerts = computedAlerts();
     const pub = S.pubDef?.list || [];
-    return `<div class="head"><h2>Assalam-o-Alaikum, ${esc((S.me.name || '').split(' ')[0])}</h2><button class="pri" data-act="newRequest">Request family support</button><button data-act="payNew">Pay</button></div>
+    return `<div class="head"><h2>Assalam-o-Alaikum, ${esc((S.me.name || '').split(' ')[0])}</h2><button class="pri" data-act="newRequest">Withdraw money</button><button data-act="payNew">Pay</button></div>
     ${alerts.map(a => `<div class="banner" style="${a.kind === 'overdue' ? 'background:var(--badbg)' : ''}"><b>${esc(a.title)}.</b> ${esc(a.body)}</div>`).join('')}
     <div class="card"><div class="mute sm">My funds</div>
      <div class="kpis"><div><span>In my personal fund${ps.length > 1 ? 's' : ''}</span><b class="num">${num(personal)}</b></div><div><span>Given to the common fund</span><b class="num">${num(common)}</b></div><div><span>Members in my care</span><b class="num">${mems.length}</b></div><div><span>Waiting for verification</span><b class="num">${pp}</b></div></div>
@@ -157,7 +226,7 @@ export function install(ctx) {
      <div class="card"><h3>Big donations to the common fund</h3>${(S.pubDonors?.list || []).slice(0, 8).map(x => `<div class="li"><div class="t"><b>${esc(x.name)}</b><div class="mute sm">${esc(fdate(x.date))}</div></div><div class="a num ok">${num(x.amount)}</div></div>`).join('') || '<p class="mute sm">No big donation yet.</p>'}<p class="mute xs" style="margin-bottom:0">Donations of ${rs(S.pubDonors?.min ?? cfg().bigDonation)} or more are announced to everyone. <a href="#pay">Donate</a></p></div>
      <div class="card"><h3>Help received by my family</h3><div class="big num" style="font-size:30px;margin:6px 0">${rs(helps.reduce((a, e) => a + e.amount, 0))}</div>${helps.slice(-4).reverse().map(entryRow).join('') || '<p class="mute sm">No help received yet.</p>'}</div>
      <div class="card"><h3>My receipts</h3>${mine.slice(-5).reverse().map(entryRow).join('') || '<p class="mute sm">No receipts yet.</p>'}<a href="#pay" class="sm">All payments and receipts</a></div>
-     <div class="card"><h3>My requests</h3><p class="sm">${pend ? `${pend} request(s) waiting for a decision.` : 'No pending requests.'}</p><a href="#requests">See all requests</a></div>
+     <div class="card"><h3>My withdrawals</h3><p class="sm">${pend ? `${pend} request(s) waiting for a decision.` : 'No withdrawals waiting.'}</p><a href="#requests">See all withdrawals</a></div>
     </div>`;
   };
   ACT.donatePersonal = t => {
@@ -388,6 +457,7 @@ export function install(ctx) {
   /* ---------- special pool funds ---------- */
   const fundStat = id => (isAdmin() ? L.specialBalance(S.entries, id) : ((S.pubFunds?.list || []).find(x => x.id === id) || { collected: 0, paidOut: 0, balance: 0, donors: 0 }));
   function fundCard(f, compact) {
+    if (f.direct) { watchRaise(f); const s = api.raiseState(f); return `<div class="card tap" data-act="raiseOpen" data-id="${esc(f.id)}" role="button" tabindex="0"><h3 data-notr>🤝 ${esc(f.title)} ${s.open ? tag('Open', 'ok') : tag('Done')}</h3><div class="big num" style="font-size:26px">${rs(s.got)}</div><div class="mute sm"><span>given of</span> ${rs(f.target)}${f.deadline ? ` · <span>until</span> ${esc(fdate(f.deadline))}` : ''}</div></div>`; }
     const b = fundStat(f.id), pct = f.target ? Math.min(100, b.collected / f.target * 100) : 0;
     return `<div class="card"><h3>${f.kind === 'education' ? '🎓 ' : ''}${esc(f.title)} ${f.status === 'collecting' ? tag('Collecting', 'ok') : tag('Closed')}</h3>
       ${f.purpose ? `<p class="sm" style="margin:6px 0">${esc(f.purpose)}</p>` : ''}
@@ -412,7 +482,7 @@ export function install(ctx) {
     await api.notify('all', `New special fund: ${title}`, `${data.purpose || 'A fund has been opened for a special purpose.'} You can donate under Pay › Special fund. This money is kept apart from the common fund.`, 'fund');
     closeDialog(); toast('Fund opened. Everyone has been notified.');
   };
-  ACT.fundToggle = async t => { const f = S.funds.find(x => x.id === t.dataset.id); await dbApi.update('specialFunds', f.id, { status: f.status === 'collecting' ? 'closed' : 'collecting' }); toast(f.status === 'collecting' ? 'Fund closed.' : 'Fund reopened.'); };
+  ACT.fundToggle = async t => { const f = S.funds.find(x => x.id === t.dataset.id); await dbApi.update('specialFunds', f.id, { status: f.status === 'collecting' ? 'closed' : 'collecting', ...(f.direct && f.status === 'collecting' ? { raised: raised(f), closedWhy: 'chair', closedAt: now() } : {}) }); if (f.direct) closeDialog(); toast(f.status === 'collecting' ? 'Fund closed.' : 'Fund reopened.'); };
   ACT.fundPayout = t => ctx.entryForm({ type: 'poolPayout', fundId: t.dataset.id });
 
   /* ---------- polls ---------- */

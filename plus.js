@@ -77,7 +77,7 @@ export function installPlus(ctx) {
   api.payoutHtml = payoutHtml;
   api.requestForm = () => {
     const ps = fundPersons().sort((a, b) => a.fullName < b.fullName ? -1 : 1), council = isCouncil(), everyone = council ? allPeople() : [];
-    openDialog(`<form data-form="request" class="dlg" style="padding:0"><div class="dh"><h3>Request family support</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
+    openDialog(`<form data-form="request" class="dlg" style="padding:0"><div class="dh"><h3>Withdraw money</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
      <div class="row" role="radiogroup" aria-label="Who needs help"><label class="chk"><input type="radio" name="rqWho" value="family" checked> Someone in my family record</label>${council ? '<label class="chk"><input type="radio" name="rqWho" value="any"> Anyone in the family (I raise it for them)</label>' : ''}<label class="chk"><input type="radio" name="rqWho" value="outside"> Someone outside the family</label></div>
      ${council ? `<div id="rqAny" class="hidden">${field('rqAP', 'For whom (whole family record)', `<select id="rqAP">${opt('', '')}${everyone.filter(p => !p.deathDate).map(p => opt(p.id, `${p.fullName} — ${p.relation || ''} · ${hhName(p.householdId)}${p.isMember ? '' : ' (not a fund member)'}`)).join('')}${everyone.filter(p => p.deathDate).map(p => opt(p.id, `${p.fullName} (deceased) · ${hhName(p.householdId)}`)).join('')}</select>`)}
       <p class="sm mute" style="margin:6px 0 0">For a family member who has not asked. It goes through the same approval: the Chairman, and the voters when the amount is above the voting limit. The family is told when it is approved.</p></div>` : ''}
@@ -87,21 +87,22 @@ export function installPlus(ctx) {
      ${field('rqO', 'Occasion', `<select id="rqO">${opt('', '')}${Object.entries(OCC).map(([k, v]) => opt(k, v)).join('')}</select>`)}
      <div id="rqMw" class="hidden">${field('rqM', 'Kind of medical care', `<select id="rqM">${Object.entries(L.MED_TYPES).map(([k, v]) => opt(k, v + (L.medExcluded(cfg(), { occasion: 'medical', medType: k }) ? ' (own savings only)' : ''))).join('')}</select>`)}<p class="xs mute hidden" id="rqMx">The common fund does not pay for this kind of care. You can still use your own saved amount. In case of a serious complication, the Chairman decides.</p>${field('rqCov', 'Amount covered by insurance, a Sehat card or an employer (Rs)', inp('rqCov', '', 'type="number" min="0"'))}</div>
      <div id="rqUw" class="hidden">${field('rqU', 'The situation', `<select id="rqU">${opt('treat', 'Treatment that can wait a little')}${opt('urgent', 'Urgent treatment (within days)')}${opt('op', 'Operation on a set date')}${opt('icu', 'Patient in the ICU / emergency now')}</select>`)}</div>
-     <div id="rqEw" class="hidden">${field('rqE', 'Date', inp('rqE', '', 'type="date"'))}</div><p class="xs mute hidden" id="rqTl"></p>
+     <div id="rqEw" class="hidden">${field('rqE', 'Date', inp('rqE', '', 'type="date"'))}</div>
+     <div id="rqRw" class="hidden">${field('rqR', 'If the fund cannot cover all of it, the family can give the rest until (optional)', inp('rqR', '', 'type="date"'))}</div><p class="xs mute hidden" id="rqTl"></p>
      ${field('rqA', 'Total amount you need (Rs)', inp('rqA', '', 'type="number" inputmode="numeric" min="1"'))}
      <div class="fs">${field('rqPM', 'How should the money be given?', `<select id="rqPM">${opt('cash', 'Cash')}${opt('jazzcash', 'JazzCash')}${opt('easypaisa', 'Easypaisa')}${opt('bank', 'Bank account')}</select>`)}
       <div id="rqPA" class="hidden"><div id="rqPBw" class="hidden">${field('rqPB', 'Bank name', inp('rqPB', '', 'placeholder="e.g. Meezan Bank, HBL"'))}</div>${field('rqPT', 'Account holder name (as on the account)', inp('rqPT', ''))}<div id="rqPNw">${field('rqPN', 'Mobile account number', inp('rqPN', '', 'inputmode="tel" autocomplete="off" placeholder="03xx-xxxxxxx"'))}</div>
        <div id="rqPKw" class="hidden">${field('rqPK', 'Account number', inp('rqPK', '', 'inputmode="numeric" autocomplete="off"'))}${field('rqPI', 'IBAN', inp('rqPI', '', 'autocomplete="off" autocapitalize="characters" placeholder="PK00XXXX0000000000000000"'))}</div></div></div>
      <p class="xs mute" style="margin:-4px 0 8px">Only the Chairman who pays sees the account number.</p>
      <div id="rqSug"></div>
-     <div class="info" id="rqInfo">Write the total amount you need. For a marriage or a medical emergency you withdraw your own saved amount first and the family contributes from their personal funds; the system then shows the Chairman and the voters how much the common fund can add. At a death, the common fund supports the family. The Chairman (and the voters for big amounts) decide.</div>
+     <div class="info" id="rqInfo">Write the total amount you need and a few details. Your withdrawal is checked and decided through the fund's set process, and you can see where it stands under Withdraw.</div>
      ${field('rqD', 'Details (hospital, date of marriage, what happened)', '<textarea id="rqD"></textarea>')}
-     <p class="err" id="rqErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send request</button></div></form>`,
+     <p class="err" id="rqErr"></p><div class="row"><button type="button" data-act="close">Cancel</button><button class="pri">Send</button></div></form>`,
     () => {
       const who = () => $$('[name=rqWho]').find(x => x.checked)?.value || 'family';
       const sug = () => {
         const box = $('#rqSug'); if (!box) return; box.innerHTML = '';
-        if (!isAdmin()) return; // only the Chairman's app has every record needed for the calculation
+        return; // v9.4: no system suggestion on the withdraw form, for anyone (members and officials alike); it is shown only at the review stages
         const w = who(), occ = $('#rqO').value, amt = Math.round(+$('#rqA').value || 0); if (!occ || !(amt > 0)) return;
         const pid = w === 'any' ? $('#rqAP')?.value : w === 'family' ? $('#rqP')?.value : '';
         const r = w === 'outside' ? { outside: true, amountNeeded: amt } : pid ? { personId: pid, occasion: occ, amountNeeded: amt } : null;
@@ -114,7 +115,7 @@ export function installPlus(ctx) {
       ['rqP', 'rqAP', 'rqO', 'rqA'].forEach(id => { $('#' + id)?.addEventListener('change', sug); $('#' + id)?.addEventListener('input', sug); });
       // the system sets the time for each stage from the case: the wedding date, the operation date, the ICU
       const tl = () => { const o = $('#rqO').value, u = $('#rqU').value, med = o === 'medical', dated = o === 'marriage' || (med && u === 'op');
-        $('#rqUw').classList.toggle('hidden', !med); $('#rqMw').classList.toggle('hidden', !med); $('#rqMx').classList.toggle('hidden', !L.medExcluded(cfg(), { occasion: o, medType: $('#rqM').value })); $('#rqEw').classList.toggle('hidden', !dated); $('#rqEw label') && ($('#rqEw label').textContent = o === 'marriage' ? 'Date of the wedding' : 'Date of the operation');
+        $('#rqUw').classList.toggle('hidden', !med); $('#rqMw').classList.toggle('hidden', !med); $('#rqMx').classList.toggle('hidden', !L.medExcluded(cfg(), { occasion: o, medType: $('#rqM').value })); $('#rqEw').classList.toggle('hidden', !dated); $('#rqRw').classList.toggle('hidden', !['medical', 'marriage'].includes(o)); $('#rqEw label') && ($('#rqEw label').textContent = o === 'marriage' ? 'Date of the wedding' : 'Date of the operation');
         const t = o ? L.caseTimeline(cfg(), { occasion: o, urgency: med ? u : '', eventDate: dated ? $('#rqE').value : '', createdAt: new Date() }) : null;
         $('#rqTl').classList.toggle('hidden', !t); if (t) $('#rqTl').textContent = t.urgent ? '⚡ ' + t.why + '. It goes straight to the Chairman.' : `⏰ ${t.why}. Decision expected by ${fdate(new Date(t.approveBy).toISOString().slice(0, 10))}.`; };
       ['rqO', 'rqU', 'rqE', 'rqM'].forEach(id => $('#' + id)?.addEventListener('change', tl));
@@ -140,7 +141,9 @@ export function installPlus(ctx) {
     }
     const urg = occ === 'medical' ? ($('#rqU')?.value || 'treat') : '', evd = (occ === 'marriage' || urg === 'op') ? ($('#rqE')?.value || '') : '';
     if ((occ === 'marriage' || urg === 'op') && !evd) return err.textContent = occ === 'marriage' ? 'Write the date of the wedding.' : 'Write the date of the operation.';
-    const base = { uid: uid(), payout, occasion: occ, amountNeeded: amt, personalAmount: 0, details: det, status: 'pending', createdAt: now(), updatedAt: now(), ...(urg ? { urgency: urg, medType: $('#rqM')?.value || 'other', covered: Math.max(0, Math.round(+$('#rqCov')?.value || 0)) } : {}), ...(evd ? { eventDate: evd } : {}) };
+    const ru = ['medical', 'marriage'].includes(occ) ? ($('#rqR')?.value || '') : '';
+    if (ru && ru <= today()) return err.textContent = 'The fund-raising date should be after today.';
+    const base = { uid: uid(), payout, occasion: occ, ...(ru ? { raiseUntil: ru } : {}), amountNeeded: amt, personalAmount: 0, details: det, status: 'pending', createdAt: now(), updatedAt: now(), ...(urg ? { urgency: urg, medType: $('#rqM')?.value || 'other', covered: Math.max(0, Math.round(+$('#rqCov')?.value || 0)) } : {}), ...(evd ? { eventDate: evd } : {}) };
     let data;
     if (out) {
       const name = $('#rqON').value.trim(); if (!name) return err.textContent = 'Write the name of the person.';
@@ -155,7 +158,7 @@ export function installPlus(ctx) {
     // a Trustee, Council Member or Advisor who raises support for someone puts the file up themselves
     // a Trustee, Council Member or Advisor who raises support for someone: the case is verified like any other, then put up
     if (isAdmin()) { const sg = suggestFor(data); if (sg) data.suggested = { total: sg.total, own: sg.own, family: sg.family, common: sg.common, gap: sg.gap, asked: data.amountNeeded, at: now() }; }
-    try { await dbApi.set('requests', newId('requests'), data); closeDialog(); toast(out ? 'Request sent to the Chairman.' : data.raisedFor ? 'Request raised. It goes through the normal approval.' : 'Request sent to the Chairman.'); } catch (e) { err.textContent = friendly(e); }
+    try { await dbApi.set('requests', newId('requests'), data); closeDialog(); toast(out ? 'Withdrawal sent for approval.' : data.raisedFor ? 'Withdrawal raised. It goes through the normal approval.' : 'Withdrawal sent for approval.'); } catch (e) { err.textContent = friendly(e); }
   };
 
   /* ================= help plan: review and approve (admin) ================= */
@@ -169,6 +172,7 @@ export function installPlus(ctx) {
   const RV = { skip: new Set() };
   api.reviewRequest = id => {
     const r = S.requests.find(x => x.id === id); if (!r) return;
+    if (X().ownCase?.(r)) return X().ownCaseDialog?.(r);
     if (r.outside) return outsideReview(r);
     if (r.giveAmount) return giftReview(r);
     RV.skip = new Set(); RV.id = id; drawReview();
@@ -198,6 +202,7 @@ export function installPlus(ctx) {
       <div class="yact chairact"><div class="ya-h">✍️ <span>Chairman's decision</span> <span class="xs mute">· <span>custodian of the fund: any amount from the common fund, with your remarks</span></span></div>
       ${field('rvNote', "Chairman's remarks (required, kept on the file and in the ledger)", `<textarea id="rvNote" maxlength="1000" rows="3"></textarea>`)}
       <div class="fs">${field('rvFee', 'Bank or transfer charges for this payout (Rs, optional)', inp('rvFee', '', 'type="number" min="0"'))}${field('rvAcc', 'Paid from (account)', `<select id="rvAcc">${opt('', '— choose —', r.payout?.method || '')}${Object.entries({ jazzcash: 'JazzCash', easypaisa: 'Easypaisa', bank: 'Bank account', cash: 'Cash in hand' }).map(([k, l]) => opt(k, l, r.payout?.method || '')).join('')}</select>`)}</div>
+      ${pending && !r.outside && ['medical', 'marriage'].includes(r.occasion) ? `<label class="chk sm"><input type="checkbox" id="rvRaise" checked> <span>If the approved amount is less than needed, open a family fund-raising for the rest</span></label>` : ''}
       <div class="row">${needsVote ? `<button class="pri" data-act="sendToVoters" data-r="${esc(r.id)}">Send to the voters</button>` : ''}<button class="${needsVote ? '' : 'pri'}" data-act="approveReq2" data-r="${esc(r.id)}">${vote && vote.status === 'open' ? 'Approve now (veto)' : vote?.status === 'decided' ? 'Final approval & record payment' : 'Approve & record payment'}</button>${r.outside ? '' : `<button data-act="sendBack" data-r="${esc(r.id)}" data-to="council">↩️ Back to the Council Members</button>${vote ? `<button data-act="sendBack" data-r="${esc(r.id)}" data-to="trustees">↩️ Back to the Trustees</button>` : ''}`}<button class="danger" data-act="rejectReq2" data-r="${esc(r.id)}">${vote && vote.status !== 'cancelled' && (vote.yes || 0) > 0 ? '❌ Decline (veto)' : '❌ Decline'}</button></div>
       <p class="xs mute" style="margin:0">✅ <span>Payment is recorded with receipts.</span> ↩️ <span>The file goes back to the Council Members for advice, or to the Trustees for a new vote, with your remarks; votes so far stay on the noting sheet.</span> <span>You can approve or decline at any stage.</span> ❌ <span>The member is told your remarks.</span></p></div>
       ${needsVote ? `<p class="mute xs" style="margin:0"><span>The voters decide first on the common fund part only</span> (${rs(pl.common)})<span>: the own withdrawal and the family contribution need no vote. A voting window opens by itself; each voter gives a vote, an amount and an opinion. The decided amount then comes to you for final approval. As custodian you can approve, change or decline at any time.</span></p>` : ''}` : ''}
@@ -208,6 +213,7 @@ export function installPlus(ctx) {
   // pays out a plan: one ledger entry per source, each with its own receipt; notifies the people whose funds were used
   async function executePlan(r, pl, amounts, note, opts = {}) {
     const p = personById(r.personId), code = r.id.slice(0, 6).toUpperCase(), ids = [];
+    { const { c, st } = fund(); const hm = amounts.com > 0 ? L.headMsg(c, S.entries, st, r.occasion, r.outside, amounts.com) : ''; if (hm) throw new Error(hm); if (amounts.com > 0 && amounts.com > L.caseCeiling(c, st)) throw new Error(`No single case can take more than ${rs(L.caseCeiling(c, st))} (${Math.round((c.caseMaxPct ?? 0.2) * 100)}% of the Help Pool), so the fund can still meet the next emergency. The % is in Fund settings.`); }
     let famLeft = amounts.fam;
     const famParts = [];
     if (famLeft > 0) {
@@ -223,15 +229,31 @@ export function installPlus(ctx) {
     const famPaid = famParts.reduce((a, x) => a + x.v, 0), total = amounts.own + famPaid + amounts.com;
     if (opts.overrideRec) await dbApi.setSub('requests', r.id, 'desk', 'chair', { ...opts.overrideRec, at: now() }).catch(() => {});
     await dbApi.update('requests', r.id, { status: 'paid', approvedAmount: total, entryIds: ids, adminNote: note || '', decidedAt: now(), decidedBy: uid(), decidedByVoters: !!opts.byVoters || r.vote?.status === 'decided', ...(opts.overrideRec ? { chairDecision: { at: Date.now() } } : {}), ...(opts.extra || {}), plan: { own: amounts.own, family: famParts.filter(x => x.v > 0).map(x => ({ personId: x.f.person.id, name: x.f.person.fullName, amount: x.v })), common: amounts.com }, ...(r.vote ? { 'vote.status': opts.byVoters || r.vote.status === 'decided' ? 'approved' : r.vote.status === 'open' ? 'overruled' : r.vote.status } : {}), inVote: false, updatedAt: now() });
-    X().notify?.(r.uid, 'Your family support was approved', `${OCC[r.occasion] || ''} for ${p.fullName}: ${rs(total)}${opts.byVoters ? ', approved by the voters' : ''}. ${[amounts.own ? rs(amounts.own) + ' from the own personal fund' : '', famPaid ? rs(famPaid) + ' from the close family\'s personal funds' : '', amounts.com ? rs(amounts.com) + ' from the common fund' : ''].filter(Boolean).join(', ')}.`, 'request');
+    X().notify?.(r.uid, 'Your withdrawal was approved', `${OCC[r.occasion] || ''} for ${p.fullName}: ${rs(total)}${opts.byVoters ? ', approved by the voters' : ''}. ${[amounts.own ? rs(amounts.own) + ' from the own personal fund' : '', famPaid ? rs(famPaid) + ' from the close family\'s personal funds' : '', amounts.com ? rs(amounts.com) + ' from the common fund' : ''].filter(Boolean).join(', ')}.`, 'request');
     if (r.putUp?.by && r.putUp.action !== 'return') X().notify?.(r.putUp.by, 'The Chairman approved the file you put up', `${OCC[r.occasion] || ''} for ${p.fullName}: ${rs(total)} approved.${opts.overrideRec ? ' Chairman\'s decision: ' + (opts.overrideRec.note || '') : ''}`, 'request', `pud-${r.id}`);
     if (r.raisedFor) { const o = fundOwnerUid(p); if (o && o !== r.uid) X().notify?.(o, 'The family stands with you', `${OCC[r.occasion] || ''} for ${p.fullName}: ${rs(total)} approved from the fund. The receipts are under Pay.`, 'request'); }
     const owners = new Map();
     for (const { f, v } of famParts) if (v > 0) { const o = fundOwnerUid(f.person); if (o && o !== r.uid) owners.set(o, [...(owners.get(o) || []), `${rs(v)} from ${f.person.fullName}`]); }
+    if (!opts.noRaise) await api.autoRaise(r, p, total);
     for (const [o, lines] of owners) X().notify?.(o, 'Your family contribution was used', `For the ${(OCC[r.occasion] || '').toLowerCase()} of ${p.fullName}: ${lines.join(', ')}. JazakAllah. The receipts are under Pay.`, 'request');
     return ids;
   }
   api.executePlan = executePlan;
+  // v9.4: for a marriage or a medical case, when the approved amount is less than what is needed, a family
+  // fund-raising opens by itself for the rest. The money is kept apart from the common fund and goes only to this.
+  api.autoRaise = async (r, p, total) => {
+    try {
+      if (!isAdmin() || r.outside || !['medical', 'marriage'].includes(r.occasion)) return;
+      const gap = Math.floor(((+r.amountNeeded || 0) - (+total || 0)) / 100) * 100; if (gap < 1000) return;
+      const fid = 'rq-' + r.id; if ((S.funds || []).some(f => f.id === fid)) return;
+      const name = p?.fullName || r.personName || '', what = r.occasion === 'marriage' ? `Marriage of ${name}` : `Medical treatment of ${name}`;
+      const ev = r.raiseUntil && r.raiseUntil > today() ? r.raiseUntil : r.eventDate && r.eventDate > today() ? r.eventDate : L.toISO(new Date(Date.now() + 30 * 864e5));
+      await dbApi.set('specialFunds', fid, { kind: r.occasion, title: what, purpose: 'The family fund has given its share, and the family gives the rest. Every gift here goes only to this.', target: gap, deadline: ev, status: 'collecting', requestId: r.id, personId: r.personId || '', auto: true, direct: true, beneficiaryUid: r.uid || '', createdAt: now(), createdBy: uid() });
+      const po = r.payout || { method: 'cash' }; await dbApi.setSub('specialFunds', fid, 'pay', 'acct', { method: po.method || 'cash', title: po.title || '', number: po.number || '', bank: po.bank || '', iban: po.iban || '' });
+      X().notify?.('all', `🤝 ${what}`, `The family fund has given its share, and ${rs(gap)} is still needed. Open it on Home to see how to give; the money goes straight to the family.`, 'fund', 'raise-' + r.id);
+      toast(`A family fund-raising for the remaining ${rs(gap)} has been opened.`);
+    } catch (e) { console.warn('auto fund-raising', e); }
+  };
   ACT.approveReq2 = async t => {
     const r = S.requests.find(x => x.id === t.dataset.r), err = $('#rvErr'); err.textContent = '';
     const pl = planFor(r, [...RV.skip]), { c, st } = fund(); if (!pl) return err.textContent = 'This person is no longer in the record.';
@@ -255,7 +277,7 @@ export function installPlus(ctx) {
     const ovRec = ov || against.some(a => a !== 'different from the system suggestion') ? { com, suggested: sug, decided: dec, limit: pl.el?.ok ? pl.el.max : 0, why: against, note, by: uid(), at: Date.now() } : null;
     await busy(t, async () => {
       try { const tagTxt = `${chairOwn ? "Chairman's own case. " : ''}${direct ? 'Direct approval by the Chairman. ' : ''}`;
-        const ids = await executePlan(r, pl, { own, fam, com }, tagTxt + (ovRec ? `Chairman's decision: ${note}` : note), { override: !!ovRec, overrideRec: ovRec, extra: { ...(chairOwn ? { chairOwn: true } : {}), ...(direct ? { chairDirect: direct } : {}) } });
+        const ids = await executePlan(r, pl, { own, fam, com }, tagTxt + (ovRec ? `Chairman's decision: ${note}` : note), { override: !!ovRec, overrideRec: ovRec, extra: { ...(chairOwn ? { chairOwn: true } : {}), ...(direct ? { chairDirect: direct } : {}) }, noRaise: $('#rvRaise') ? !$('#rvRaise').checked : false });
         if (direct || chairOwn) for (const u of S.users.filter(u => u.status === 'approved' && u.uid !== uid() && (u.founder || (u.voting && !u.lapsed) || u.advisor || u.verifier))) X().notify?.(u.uid, chairOwn ? "Chairman's own case approved" : 'Approved directly by the Chairman', `${OCC[r.occasion] || 'Support'} for ${r.personName || ''}: ${rs(own + fam + com)}${direct ? ' (' + direct + ')' : ''}. Remarks: ${note.slice(0, 120)}`, 'request', `cd-${r.id}-${u.uid}`); await chairRemark(r, 'approve', note, own + fam + com);
         const fee = Math.round(+$('#rvFee')?.value || 0), acc = $('#rvAcc')?.value || r.payout?.method || '';
         if (acc) await dbApi.update('requests', r.id, { payAccount: acc }).catch(() => {});
@@ -301,7 +323,7 @@ export function installPlus(ctx) {
   ACT.rejectReq2 = async t => {
     const r = S.requests.find(x => x.id === t.dataset.r), note = $('#rvNote').value.trim(); if (!note) return $('#rvErr').textContent = 'Write a short reason in the note.';
     if (r.vote && (r.vote.yes || 0) > 0 && !window.confirm('Some voters approved this. Decline it with your veto?')) return;
-    try { await dbApi.update('requests', r.id, { status: 'rejected', adminNote: note, decidedAt: now(), decidedBy: uid(), inVote: false, ...(r.vote ? { 'vote.status': 'vetoed' } : {}), updatedAt: now() }); chairRemark(r, 'decline', note, 0); X().notify?.(r.uid, 'Your family support request was not approved', note, 'request'); if (r.putUp?.by) X().notify?.(r.putUp.by, 'The Chairman declined the file you put up', `${r.personName || ''}: ${note}`, 'request', `pud-${r.id}`); closeDialog(); toast('Request marked as not approved.'); } catch (e) { $('#rvErr').textContent = friendly(e); }
+    try { await dbApi.update('requests', r.id, { status: 'rejected', adminNote: note, decidedAt: now(), decidedBy: uid(), inVote: false, ...(r.vote ? { 'vote.status': 'vetoed' } : {}), updatedAt: now() }); chairRemark(r, 'decline', note, 0); X().notify?.(r.uid, 'Your withdrawal was not approved', note, 'request'); if (r.putUp?.by) X().notify?.(r.putUp.by, 'The Chairman declined the file you put up', `${r.personName || ''}: ${note}`, 'request', `pud-${r.id}`); closeDialog(); toast('Withdrawal marked as not approved.'); } catch (e) { $('#rvErr').textContent = friendly(e); }
   };
   ACT.sendToVoters = async t => {
     const r = S.requests.find(x => x.id === t.dataset.r), pl = planFor(r, [...RV.skip]); if (!pl) return;
@@ -330,7 +352,7 @@ export function installPlus(ctx) {
     openDialog(`<div class="dh"><h3>Help outside the family</h3><button type="button" data-act="close" aria-label="Close">✕</button></div>
      <div class="kv sm" style="color:inherit"><span>For</span><span>${esc(o.name || r.personName || '')}</span><span>Who they are</span><span>${esc(o.relation || '')}</span><span>City</span><span>${esc(o.city || '')}</span><span>Occasion</span><span>${esc(OCC[r.occasion] || '')}</span><span>Requested by</span><span>${esc(userName(r.uid))}</span><span>Sent</span><span class="dt">${esc(fdt(r.createdAt))}</span><span>Amount asked</span><span>${rs(r.amountNeeded)}</span><span>Status</span><span>${esc(r.status)}</span></div>
      ${r.details ? `<div class="info">${esc(r.details)}</div>` : ''}
-     ${r.status === 'pending' ? suggestHtml(suggestFor(r), r.amountNeeded) : ''}${payoutHtml(r)}
+     ${r.status === 'pending' ? suggestHtml(suggestFor(r), r.amountNeeded) + (X().riskBox?.(r, r.amountNeeded) || '') : ''}${payoutHtml(r)}
      <div class="info">Only from the common fund. <span>Help Pool</span> ${rs(st.pool)} · <span>budget left this year</span> ${rs(st.budget)}${c.outsideMax ? ` · <span>warning above</span> ${rs(c.outsideMax)}` : ''}</div>
      ${r.status === 'pending' ? (main ? `<div class="fs">${field('oxAmt', 'Pay from the common fund (Rs)', inp('oxAmt', Math.min(r.amountNeeded, st.pool), 'type="number" min="1"'))}${field('oxNote', 'Note', inp('oxNote', ''))}</div>
        <div class="row"><button class="pri" data-act="outsideOk" data-r="${esc(r.id)}">Approve & record payment</button><button class="danger" data-act="outsideNo" data-r="${esc(r.id)}">Not approve</button></div>` : '<p class="sm mute">Only the Chairman decides help for people outside the family.</p>') : ''}
@@ -341,6 +363,8 @@ export function installPlus(ctx) {
     const r = S.requests.find(x => x.id === t.dataset.r), { c, st } = fund(), amt = Math.round(+$('#oxAmt').value || 0), note = $('#oxNote').value.trim(), err = $('#oxErr');
     if (!(amt > 0)) return err.textContent = 'Enter the amount.';
     if (amt > st.pool) return err.textContent = `The Help Pool has only ${rs(st.pool)}.`;
+    { const hm = L.headMsg(c, S.entries, st, r.occasion, true, amt); if (hm) return err.textContent = hm; }
+    if (amt > L.caseCeiling(c, st)) return err.textContent = `No single case can take more than ${rs(L.caseCeiling(c, st))} (${Math.round((c.caseMaxPct ?? 0.2) * 100)}% of the Help Pool), so the fund can still meet the next emergency. The % is in Fund settings.`;
     if (amt > st.budget && !window.confirm(`This is more than the ${rs(st.budget)} left in this year's help budget. Pay anyway?`)) return;
     if (c.outsideMax && amt > c.outsideMax && !window.confirm(`This is more than ${rs(c.outsideMax)}. Pay anyway?`)) return;
     await busy(t, async () => {
@@ -445,6 +469,7 @@ export function installPlus(ctx) {
     try { if (!list.length) await dbApi.update('system', 'succession', { confirms: [uid()], startedAt: now() }); else await dbApi.update('system', 'succession', { confirms: [...list, uid()] }); toast('Recorded.'); }
     catch (e) { toast(friendly(e)); }
   };
+  api.rightsNeeded = () => { try { return superAdmin() || succOpen() || regentDue(); } catch (e) { return false; } };
   VIEWS.rights = () => {
     const o = S.owner;
     if (!superAdmin()) {
@@ -554,7 +579,7 @@ export function installPlus(ctx) {
     const tl = L.caseTimeline(cfg(), r); steps.push([tl.urgent ? '⚡' : '⏰', tl.urgent ? `<span>${esc(tl.why)}</span>` : `<span>Decision expected by</span> <span class="dt">${esc(fdate(new Date(tl.approveBy).toISOString().slice(0, 10)))}</span>`, '', 'now']);
     steps.push(['✅', '<span>Decided</span>', '', 'wait']);
     steps.unshift(['📍', `<b><span>Stage</span>: <span>${stage}</span></b>`, '', 'now']);
-    return `<div class="trail"><div class="xs mute" style="margin-bottom:4px">📁 <span>Status of your file</span>${fno ? ` · <span class="num">${esc(fno)}</span>` : ''}</div>${steps.map(([i, t, dt, k]) => `<div class="tr-s ${k}"><span class="tr-i" aria-hidden="true">${i}</span><div class="tr-t">${t} ${dt}</div></div>`).join('')}${r.status === 'pending' ? `<div class="row" style="margin-top:6px"><button class="sm ${r.verify?.status === 'docs' ? 'pri' : ''}" data-act="docUp" data-id="${esc(r.id)}">📎 Upload documents</button><span class="xs mute">${(X().docsOf?.(r.id) || []).length} <span>uploaded</span></span></div>` : ''}<p class="xs mute" style="margin:4px 0 0">The office's notes and votes are confidential; you get the final decision here.</p></div>`;
+    return `<div class="trail"><div class="xs mute" style="margin-bottom:4px">📁 <span>Status of your file</span>${fno ? ` · <span class="num">${esc(fno)}</span>` : ''}</div>${steps.map(([i, t, dt, k]) => `<div class="tr-s ${k}"><span class="tr-i" aria-hidden="true">${i}</span><div class="tr-t">${t} ${dt}</div></div>`).join('')}${r.status === 'pending' ? `<div class="row" style="margin-top:6px"><button class="sm ${r.verify?.status === 'docs' ? 'pri' : ''}" data-act="docUp" data-id="${esc(r.id)}">📎 Upload documents</button><span class="xs mute">${(X().docsOf?.(r.id) || []).length} <span>uploaded</span></span></div>` : ''}<p class="xs mute" style="margin:4px 0 0">The office's notes are confidential; you get the final decision here.</p></div>`;
   };
   // the member corrects a request that an official returned with remarks, and sends it again (verification starts again if the amount changed)
   ACT.reqResend = t => {
@@ -601,7 +626,7 @@ export function installPlus(ctx) {
   // birthday cakes from the common fund: the Chairman approves each one, it is recorded as an expense
   const cakeId = (Y, pid) => `cake-${Y}-${pid}`;
   api.cakesDue = () => {
-    const c = cfg(); if (!c.cakeOn || !(+c.cakeAmount > 0) || !isAdmin() || X().expOpen?.().ok === false) return [];
+    const c = cfg(); if (true || !c.cakeOn || !(+c.cakeAmount > 0) || !isAdmin() || X().expOpen?.().ok === false) return [];
     const Y = new Date().getFullYear(), ids = new Set(S.entries.filter(e => !e.cancelled).map(e => e.id));
     return L.upcomingEvents(S.persons.filter(p => p.isMember && !p.deathDate), Math.max(0, +c.cakeDaysBefore || 3)).filter(e => e.kind === 'birthday')
       .map(e => ({ ...e, p: personById(e.personId), y: e.inDays > 0 && e.md < L.todayISO().slice(5) ? Y + 1 : Y }))
@@ -638,6 +663,11 @@ export function installPlus(ctx) {
     jobT = setTimeout(async () => {
       try {
         const c = cfg(), d = new Date(), Y = d.getFullYear(), st = L.fundState(c, S.entries, d);
+        // v9.4: mark on each open file who is family (they see it as a member and give no remarks or vote on it)
+        for (const r of S.requests.filter(x => x.status === 'pending' && !x.outside)) {
+          const ex = (S.users || []).filter(u => u.status === 'approved' && X().caseOf?.({ ...r, excl: [] }, u.uid)).map(u => u.uid).sort();
+          if (ex.join() !== (r.excl || []).slice().sort().join()) await dbApi.update('requests', r.id, { excl: ex }).catch(() => {});
+        }
         // the system's suggested amount on every new help request, so voters and the family see it too
         for (const r of S.requests.filter(x => x.status === 'pending' && (!x.suggested || x.suggested.asked !== x.amountNeeded || (x.suggested.checked || 0) !== checkedOf(x) || !api._why?.[x.id + ':' + x.amountNeeded + ':' + checkedOf(x)]) && (!x.outside || superAdmin()))) {
           const sg = suggestFor(r); if (!sg) continue;
@@ -649,7 +679,7 @@ export function installPlus(ctx) {
         // files from members wait for a Trustee, Council Member or Advisor to put them up (with a recommendation)
         const officials = S.users.filter(u => u.status === 'approved' && (u.founder || (u.voting && !u.lapsed) || u.advisor) && u.uid !== (S.owner?.uid || uid()));
         for (const r of S.requests.filter(x => x.status === 'pending' && !x.outside && X().stageOf?.(x) === 'verify')) {
-          if (r.verify?.status === 'docs') { const id = `docs-${r.id}-${L.toMs(r.verify.at)}`; if (!notified.has(id)) { notified.add(id); X().notify?.(r.uid, 'Documents needed for your request', `${OCC[r.occasion] || ''} for ${r.personName || ''}: ${String(r.verify.note || '').slice(0, 300)}. Open Support requests and tap Upload documents.`, 'request', id); } continue; }
+          if (r.verify?.status === 'docs') { const id = `docs-${r.id}-${L.toMs(r.verify.at)}`; if (!notified.has(id)) { notified.add(id); X().notify?.(r.uid, 'Documents needed for your withdrawal', `${OCC[r.occasion] || ''} for ${r.personName || ''}: ${String(r.verify.note || '').slice(0, 300)}. Open Support requests and tap Upload documents.`, 'request', id); } continue; }
           for (const u of X().verifiersFor?.(r) || []) { const id = `ver-${r.id}-${u}-${(r.verify?.by || []).length}${r.escalate?.verify ? '-x' : ''}`; if (notified.has(id)) continue; notified.add(id); X().notify?.(u, `A case to verify: ${OCC[r.occasion] || 'support'} for ${r.personName || ''}`, 'Open the Verification desk to check the documents and the amount.', 'request', id); }
         }
         // v9.3: the Advisors give remarks first, then the Council Members give advice and an amount
@@ -661,7 +691,7 @@ export function installPlus(ctx) {
         }
         for (const r of S.requests.filter(x => x.status === 'pending' && x.putUp?.action === 'return' && !x.returnTold)) {
           await dbApi.update('requests', r.id, { returnTold: true }).catch(() => {});
-          X().notify?.(r.uid, 'Your family support request was returned with remarks', `${r.putUp.note}`, 'request', `ret-${r.id}`);
+          X().notify?.(r.uid, 'Your withdrawal was returned with remarks', `${r.putUp.note}`, 'request', `ret-${r.id}`);
         }
         for (const r of S.requests.filter(x => x.status === 'pending' && !x.outside && !x.vote && x.suggested && !L.caseTimeline(c, x).urgent && needsVoteFor(c, x.suggested.common) && (c.putUpRequired === false || x.putUp?.action === 'up'))) {
           await X().openVote?.(r, { own: r.suggested.own || 0, fam: r.suggested.family || 0, com: r.putUp?.action === 'up' && +r.putUp.amount > 0 ? +r.putUp.amount : r.suggested.common, skip: [] }, { quiet: true });

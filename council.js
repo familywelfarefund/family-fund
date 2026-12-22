@@ -169,7 +169,7 @@ export function installCouncil(ctx) {
       return `<div class="card"><div class="fs"><select id="cYear" aria-label="Year">${years.map(y => opt(y, y, CS.year)).join('')}</select><input id="cQ" placeholder="Search name, receipt or note" value="${esc(CS.q)}" aria-label="Search"></div></div>
        <div class="card">${list.slice(0, 400).map(e => { const t = L.TYPES[e.type] || { label: e.type }; return `<div class="li"><div class="t"><b>${esc(t.label)}</b>${e.occasion ? tag(OCC[e.occasion] || '') : ''}${e.cancelled ? tag('Cancelled', 'bad') : ''}<div class="mute sm">${esc(fdate(e.date))} · ${esc(e.personName || nameOf(e.uid) || e.donorName || '')}${e.receiptNo ? ' · #' + esc(e.receiptNo) : ''}</div></div><div class="a num ${t.cash < 0 ? 'bad' : t.cash > 0 ? 'ok' : ''}">${t.cash < 0 ? '−' : t.cash > 0 ? '+' : ''}${num(e.amount)}</div></div>`; }).join('') || '<p class="mute">No entries.</p>'}</div>`;
     },
-    requests: ({ d }) => `<div class="card">${d.requests.slice().sort((a, b) => L.toMs(b.createdAt) - L.toMs(a.createdAt)).map(r => `<div class="li"><div class="t"><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> ${esc(r.personName || '')}${r.outside ? tag('Outside the family', 'acc') : ''} ${tag(r.status, r.status === 'paid' ? 'ok' : r.status === 'rejected' ? 'bad' : 'acc')}${api.voteTag(r)}<div class="mute xs"><span class="dt">${esc(fdt(r.createdAt))}</span> · <span>by</span> ${esc(nameOf(r.uid))}${r.decidedAt ? ' · <span>decided</span> <span class="dt">' + esc(fdt(r.decidedAt)) + '</span>' : ''}</div>${r.details ? `<div class="xs">${esc(r.details.slice(0, 140))}</div>` : ''}</div><div class="a num">${num(r.amountNeeded)}${r.approvedAmount ? `<div class="ok xs">${num(r.approvedAmount)}</div>` : ''}</div></div>`).join('') || '<p class="mute">No requests yet.</p>'}</div>`,
+    requests: ({ d }) => `<div class="card">${d.requests.slice().sort((a, b) => L.toMs(b.createdAt) - L.toMs(a.createdAt)).map(r => `<div class="li"><div class="t"><b>${esc(OCC[r.occasion] || '')}</b> <span>for</span> ${esc(r.personName || '')}${r.outside ? tag('Outside the family', 'acc') : ''} ${tag(r.status, r.status === 'paid' ? 'ok' : r.status === 'rejected' ? 'bad' : 'acc')}${api.voteTag(r)}<div class="mute xs"><span class="dt">${esc(fdt(r.createdAt))}</span> · <span>by</span> ${esc(nameOf(r.uid))}${r.decidedAt ? ' · <span>decided</span> <span class="dt">' + esc(fdt(r.decidedAt)) + '</span>' : ''}</div>${r.details ? `<div class="xs">${esc(r.details.slice(0, 140))}</div>` : ''}</div><div class="a num">${num(r.amountNeeded)}${r.approvedAmount ? `<div class="ok xs">${num(r.approvedAmount)}</div>` : ''}</div></div>`).join('') || '<p class="mute">No withdrawals yet.</p>'}</div>`,
     report: ({ d }) => X().yearReportCard ? X().yearReportCard(+CS.year, d.entries, false) + `<div class="card"><select id="cYear" aria-label="Year">${[...new Set(d.entries.map(e => String(e.date).slice(0, 4)).concat(String(new Date().getFullYear())))].sort().reverse().map(y => opt(y, y, CS.year)).join('')}</select></div>` : '',
     history: ({ d }) => {
       const hv = d.requests.filter(r => votesOf(r.id).some(v => v.uid === uid())).map(r => ({ r, v: votesOf(r.id).find(v => v.uid === uid()) }));
@@ -195,9 +195,15 @@ export function installCouncil(ctx) {
   // conflict of interest: an official's own case, or their own household's, is treated like any member's: status only, no vote
   const caseOfFamily = (r, u) => !!u && ((r.uid === u && !r.raisedFor) || (!!r.householdId && (S.households || []).some(h => h.id === r.householdId && h.ownerUid === u)) || (!!r.personId && ctx.personById(r.personId)?.userUid === u));
   // v9.3: an official who put a case up, for themselves or for someone else, also has no say on it (status only)
-  const caseOf = (r, u) => !!u && (r.uid === u || caseOfFamily(r, u));
+  // v9.4: the Chairman's app also writes the family's accounts on each file (excl), since officials cannot see other households
+  const caseOf = (r, u) => !!u && (r.uid === u || (r.excl || []).includes(u) || caseOfFamily(r, u));
   const ownCase = r => !superAdmin() && caseOf(r, uid());
   api.caseOf = caseOf; api.ownCase = ownCase;
+  // v9.4: someone looking at their own case sees it like any member, with no system suggestion or other office details
+  api.ownCaseDialog = r => ctx.openDialog(`<div class="dh"><h3>Your own case</h3><button type="button" data-act="close" aria-label="Close">✕</button></div><p class="sm mute">This is your own or your family's case, or a case you put up, so you see it like any member: where it is now and who has it, and the final decision. You give no remarks or vote on it.</p>${X().memberStatus?.(r) || ''}`);
+  // the system suggestion is office information: only officials at the review stages see it, never on their own case
+  const seeSug = r => myAuth() !== 'member' && !ownCase(r);
+  api.seeSug = r => seeSug(r);
   // the Chairman may approve his own and his family's cases; such files are always marked so that the Trustees see it
   api.isChairCase = r => { const ch = S.owner?.uid || (superAdmin() ? uid() : ''); return !!ch && caseOfFamily(r, ch); };
   api.isChairFamily = p => { const ch = S.owner?.uid || (superAdmin() ? uid() : ''); if (!ch || !p) return false; return p.userUid === ch || (S.households || []).some(h => h.id === p.householdId && h.ownerUid === ch); };
@@ -310,6 +316,39 @@ export function installCouncil(ctx) {
   const authLine = r => { const k = myAuth(); if (k === 'member' || !(r.suggested || r.vote)) return ''; const a = api.authRange(r); return `<div class="auth xs">🔑 <b>Your authority</b>: ${a.unlimited ? '<span>as Chairman you can approve any amount.</span>' : `<span>as</span> ${esc(AUTH_NAME[k])} <span>you can raise or lower the common-fund amount by up to</span> ${a.pct}%: ${rs(a.min)} – ${rs(a.max)}.`}</div>`; };
   // the system's suggestion with its reasons, in plain words
   api.reasonBox = r => { const sg = r.suggested; if (!sg) return ''; const why = (S.reqDesk || {})[r.id]?.reasons?.why || sg.why || []; return `<details class="sugg" ${why.length ? 'open' : ''}><summary><b>🤖 System suggestion: ${rs(sg.common)} from the common fund</b></summary>${why.length ? `<ol class="sm" style="margin:6px 0 0;padding-inline-start:20px">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ol>` : '<p class="xs mute">The reasons appear after the Chairman\'s app has checked this file.</p>'}<p class="xs mute" style="margin:6px 0 0">This is advice. Officials give their opinion within their authority; the Chairman decides.</p></details>`; };
+  // v9.4: the fund's yearly rule in plain words, with this year's numbers (shown when officials vote or decide)
+  api.ruleText = fh => `This year the fund can spend ${rs(fh.limit)}: ${Math.round(fh.ip * 100)}% of the ${rs(fh.income)} that came in this year, plus ${Math.round(fh.sp * 100)}% of the ${rs(fh.start)} saved before. It is shared by the heads (marriage, medical, others). The Reserve, now ${fh.reserveShare}% of the fund, is never spent, and half of what is left at the year's end goes into it. This is so the fund can help every year and keeps growing for the next emergency.`;
+  // v9.4: the fund's heads this year (Reserve, marriage, medical, others), for the officials and the Chairman only
+  api.headsCard = () => {
+    if (!(isAdmin() || isCouncil() || S.me?.advisor || S.me?.verifier)) return '';
+    const c = cfg(), ents = isAdmin() ? S.entries : (S.cEntries || []); if (!ents.length) return '';
+    const st = L.fundState(c, ents), fh = L.fundHeads(c, ents, st);
+    const row = h => { const pct = h.allow ? Math.min(100, Math.round(h.left / h.allow * 100)) : 0, low = h.allow && h.left < h.allow * 0.2;
+      return `<div class="hd-row"><div class="hd-t"><b>${esc(h.name.split(' (')[0])}</b> <span class="xs mute">${Math.round(h.pct * 100)}%</span></div><div class="bar"><i style="width:${pct}%"${low ? ' class="lowb"' : ''}></i></div><div class="hd-n"><b class="num ${low ? 'bad' : ''}">${rs(h.left)}</b> <span class="xs mute">of ${rs(h.allow)}</span></div></div>`; };
+    return `<div class="card heads"><div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">Fund heads ${fh.Y}</h3><span class="xs mute">Money available now</span></div>
+      <div class="hd-row res"><div class="hd-t"><b>Reserve</b> <span class="xs mute">never spent</span></div><div></div><div class="hd-n"><b class="num">${rs(fh.reserve)}</b></div></div>
+      ${fh.heads.map(row).join('')}<p class="sm keep" style="margin:8px 0 0">${esc(api.ruleText(fh))}</p>${st.rolled ? `<p class="xs mute" style="margin:6px 0 0">${rs(st.rolled)} <span>of past years' unspent money has moved to the Reserve.</span></p>` : ''}</div>`;
+  };
+  // v9.4: the fund's risk check for this case, for the officials and the Chairman only (never members).
+  // The fund has two aims: help the family now, and keep growing for the next emergency.
+  api.riskBox = (r, amt) => {
+    if (r.status !== 'pending' || r.outside && !isAdmin()) return '';
+    const c = cfg(), ents = isAdmin() ? S.entries : (S.cEntries || []), st = L.fundState(c, ents);
+    const members = (S.persons || []).filter(p => p.isMember && !p.deathDate).length || +S.pubTiers?.members || 0;
+    amt = Math.round(+(amt ?? r.vote?.decided?.com ?? (+r.putUp?.amount > 0 ? r.putUp.amount : null) ?? r.vote?.com ?? r.suggested?.common ?? r.amountNeeded ?? 0) || 0);
+    if (!(amt > 0)) return '';
+    const fhs = L.fundHeads(c, ents, st), k = L.caseRisk(c, st, ents, members, amt), hd = fhs.heads.find(h => h.k === L.headOf(r.occasion, r.outside));
+    if (hd && amt > hd.left) { k.warn.unshift(`More than the ${hd.name.split(' (')[0].toLowerCase()} head holds this year (${rs(hd.left)} left).`); k.level = 'red'; }
+    const col = { red: 'bad', amber: 'warn', green: 'ok' }[k.level];
+    const head = { red: '🔴 High risk for the fund', amber: '🟠 Take care', green: '🟢 Safe for the fund' }[k.level];
+    return `<details class="risk ${col}" open><summary><b>${head}</b> <span class="xs mute">· <span>common fund</span> ${rs(amt)} <span>on this case</span></span></summary>
+      <div class="kv sm" style="color:inherit;margin-top:6px">${hd ? `<span>${esc(hd.name.split(' (')[0])} head left this year</span><span class="num">${rs(hd.left)}</span>` : ''}<span>Help Pool now</span><span class="num">${rs(k.pool)}</span><span>After this case</span><span class="num">${rs(k.after)}</span>
+      <span>Share of the Help Pool</span><span>${k.share}%</span><span>Most for one case</span><span class="num">${rs(k.ceiling)}</span>
+      <span>Reserve (never spent)</span><span class="num">${rs(k.reserve)}</span><span>Members</span><span>${k.members}</span>
+      <span>Cases expected in a year</span><span>${k.expected}</span><span>Typical case</span><span class="num">${rs(k.typical)}</span><span>Typical cases still covered after this</span><span>${k.coverAfter}</span></div>
+      ${k.warn.length ? `<ul class="sm" style="margin:6px 0 0;padding-inline-start:20px">${k.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+      <p class="sm keep" style="margin:8px 0 0"><b>Fund rule.</b> ${esc(api.ruleText(fhs))}</p></details>`;
+  };
   // each stage's deadline, from the nature of the case
   const SK = { verify: 'verify', advise: 'advise', recommend: 'review', vote: 'vote', chair: 'chair' };
   api.stageDue = r => {
@@ -322,13 +361,13 @@ export function installCouncil(ctx) {
   api.dueLine = dueLine;
   api.decideVote = (r, force) => decide(r, force);
   api.fileCover = r => {
-    const sg = r.suggested, st = api.stageOf(r);
+    const sg = seeSug(r) ? r.suggested : null, st = api.stageOf(r);
     return `<div class="fcover"><div class="fc-top"><div><div class="xs mute">File no.</div><b class="num">${esc(api.fileNo(r))}</b></div><div>${api.stagePill(r)}${r.chairOwn || api.isChairCase(r) ? ' <span class="tag warn">Chairman\'s own case</span>' : ''}${r.chairDirect ? ' <span class="tag acc">Direct approval by the Chairman</span>' : ''}</div></div>
       <div class="fc-sub"><span class="xs mute">Subject</span><div><b>${esc(OCC[r.occasion] || '')}</b> <span>support for</span> <b data-notr>${esc(r.personName || '')}</b></div></div>
       <div class="fc-grid"><div><span>Received</span><b class="dt">${esc(fdt(r.createdAt))}</b></div><div><span>Asked</span><b class="num">${rs(r.amountNeeded)}</b></div>
       ${sg ? `<div><span>Own withdrawal</span><b class="num">${rs(sg.own)}</b></div><div><span>Family contribution</span><b class="num">${rs(sg.family)}</b></div><div><span>🤖 Common fund can add</span><b class="num">${rs(sg.common)}</b></div>` : ''}
       ${r.vote?.decided ? `<div><span>Voters decided</span><b class="num">${rs(r.vote.decided.com)}</b></div>` : ''}${r.approvedAmount ? `<div><span>Approved</span><b class="num ok">${rs(r.approvedAmount)}</b></div>` : ''}</div>
-      ${r.details ? `<div class="sm" style="margin-top:6px" data-notr>${esc(r.details)}</div>` : ''}${dueLine(r)}${api.reasonBox(r)}${authLine(r)}${st === 'returned' ? `<div class="banner sm">↩️ <span>Returned to the member with remarks.</span></div>` : ''}</div>`;
+      ${r.details ? `<div class="sm" style="margin-top:6px" data-notr>${esc(r.details)}</div>` : ''}${dueLine(r)}${seeSug(r) ? api.reasonBox(r) + api.riskBox(r) + authLine(r) : ''}${st === 'returned' ? `<div class="banner sm">↩️ <span>Returned to the member with remarks.</span></div>` : ''}</div>`;
   };
   const NEXT = { advise: 'Your remarks go on the file for the Council Members. When every Advisor has given remarks, or the time is up, the file goes to the Council Members.', up: 'When every Council Member has given advice, the file goes to the Trustees for the vote, with the middle of your amounts.', return: 'The member gets your remarks and can send a corrected request.', comment: 'Your remarks are added to the noting sheet for the voters and the Chairman.', vote: 'When everyone has voted, the decided amount goes to the Chairman for the final decision.', opinion: 'Your opinion is shown to the voters and the Chairman.' };
   // how far the desks have got: Advisors' remarks and Council Members' advice in this round
@@ -361,7 +400,8 @@ export function installCouncil(ctx) {
     const id = t.dataset.id;
     if (superAdmin()) return X().reviewRequest?.(id);
     const r = D().requests.find(x => x.id === id); if (!r) return;
-    if (ownCase(r)) return ctx.openDialog(`<div class="dh"><h3>Your own case</h3><button type="button" data-act="close" aria-label="Close">✕</button></div><p class="sm mute">This is your own or your family's case, or a case you put up, so you see it like any member: where it is now and who has it, and the final decision. You give no remarks or vote on it.</p>${X().memberStatus?.(r) || ''}`);
+    if (ownCase(r)) return api.ownCaseDialog(r);
+    if (false) return ctx.openDialog(`<div class="dh"><h3>Your own case</h3><button type="button" data-act="close" aria-label="Close">✕</button></div><p class="sm mute">This is your own or your family's case, or a case you put up, so you see it like any member: where it is now and who has it, and the final decision. You give no remarks or vote on it.</p>${X().memberStatus?.(r) || ''}`);
     if (isAdmin()) return X().reviewRequest?.(id);
     const [ic, , desk] = OFF[myOffice()] || OFF.member;
     ctx.openDialog(`<div class="dh office-h"><div class="row" style="gap:12px;align-items:center">${api.seal()}<div><div class="xs mute" style="letter-spacing:.08em;text-transform:uppercase">${esc(desk)}</div><h3 style="margin:0" data-notr>${esc(S.me?.name || '')}</h3></div></div><button type="button" data-act="close" aria-label="Close">✕</button></div>

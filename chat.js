@@ -73,7 +73,7 @@ export function installChat(ctx) {
     const ids = [me(), other].sort(), id = ids.join('_');
     try { if (!conv(id)) await dbApi.merge('dms', id, { members: ids, names: { [me()]: S.me?.name || '', [other]: name || '' }, updatedAt: now() }); } catch (e) { return toast(friendly(e)); }
     opened = { id, members: ids, names: { [me()]: S.me?.name || '', [other]: name || '' } };
-    cur = id; showList = false; reply = null; sel = ''; lastCount = 0; listenDm(); redraw();
+    cur = id; showList = false; reply = null; sel = ''; lastCount = 0; pushChat(); listenDm(); redraw();
   }
   const redraw = () => { S.lastView = ''; ctx.render?.(); };
   api.chatPrefill = t => { prefill = t; };
@@ -192,8 +192,11 @@ export function installChat(ctx) {
       ${isGroup() && can('sticker') ? `<div id="stkBox" class="emojibox stkbox hidden" role="dialog" aria-label="Stickers">${STICKERS.map(e => `<button type="button" data-act="chatSticker" data-e="${e}">${e}</button>`).join('')}</div>` : ''}
       <div id="emojiBox" class="emojibox emopanel hidden" role="dialog" aria-label="Emoji"></div>
       ${isGroup() && (superAdmin() || can('announce')) ? `<div class="chopts">${can('announce') ? `<label class="chk"><input type="checkbox" id="chNotice"${noticeMode ? ' checked' : ''}> 📢 <span>Send as an announcement (also on the news strip)</span></label>` : ''}${superAdmin() ? `<label class="chk"><input type="checkbox" id="chAnon"${anonMode ? ' checked' : ''}> 🎭 <span>Send without my name (Anonymous)</span></label>` : ''}</div>` : ''}
-      ${iAmMuted() ? '<p class="note" style="margin:8px 10px">🔇 <span>The admin has muted you in the family group. You can read messages, and you can still send private messages.</span></p>' : `<form data-form="chat" class="chatbar"><button type="button" data-act="chatEmojiBox" aria-label="Emoji">😊</button>${isGroup() && can('sticker') ? '<button type="button" data-act="chatStkBox" aria-label="Stickers">🎁</button>' : ''}<textarea id="chText" rows="1" placeholder="Message" maxlength="1000" aria-label="Message"></textarea>
-       ${canMedia() && isGroup() ? '<label class="btn" title="Send a picture" style="min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;margin:0">📷<input type="file" id="chImg" accept="image/*" hidden></label>' : ''}${can('voice') && isGroup() ? '<button type="button" id="micBtn" class="micb" aria-label="Record a voice message. Tap to start, or hold and let go to send." title="Tap to record, or hold and let go to send"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>' : ''}${can('video') && isGroup() ? '<button type="button" data-act="chatVideo" aria-label="Share a video">🎬</button>' : ''}<button class="pri send" aria-label="Send">➤</button></form>`}
+      ${iAmMuted() ? '<p class="note" style="margin:8px 10px">🔇 <span>The admin has muted you in the family group. You can read messages, and you can still send private messages.</span></p>' : (() => {
+        // v9.4: WhatsApp-style typing bar: one wide rounded box (emoji, message, attach) and one round button (mic, or send once you type)
+        const att = isGroup() ? [can('sticker') ? '<button type="button" data-act="chatStkBox">🎁 <span>Sticker</span></button>' : '', canMedia() ? '<label class="attbtn">📷 <span>Picture</span><input type="file" id="chImg" accept="image/*" hidden></label>' : '', can('video') ? '<button type="button" data-act="chatVideo">🎬 <span>Video link</span></button>' : ''].join('') : '';
+        const mic = can('voice') && isGroup();
+        return `${att ? `<div id="attBox" class="attbox hidden" role="menu">${att}</div>` : ''}<form data-form="chat" class="chatbar wabar${mic ? ' hasmic' : ''}"><div class="wapill"><button type="button" class="wai" data-act="chatEmojiBox" aria-label="Emoji">😊</button><textarea id="chText" rows="1" placeholder="Message" maxlength="1000" aria-label="Message"></textarea>${att ? '<button type="button" class="wai" data-act="chatAtt" aria-label="Attach">📎</button>' : ''}</div>${mic ? '<button type="button" id="micBtn" class="micb" aria-label="Record a voice message. Tap to start, or hold and let go to send." title="Tap to record, or hold and let go to send"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>' : ''}<button class="pri send" aria-label="Send">➤</button></form>`; })()}
       ${isGroup() ? api.rankLine() : '<p class="mute xs" style="margin:6px 10px 0">Blue ticks: read.</p>'}</section></div>`;
   };
   const near = l => l.scrollHeight - l.scrollTop - l.clientHeight < 120;
@@ -216,7 +219,7 @@ export function installChat(ctx) {
     const ta = $('#chText');
     if (!ta) return;   // muted in the family group: there is no message box
     if (prefill) { ta.value = prefill; prefill = ''; }
-    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; ta.form?.classList.toggle('typing', !!ta.value.trim()); };
     ta.addEventListener('input', grow);
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && X().prefs?.().enterSend !== false) { e.preventDefault(); ta.form.requestSubmit ? ta.form.requestSubmit() : ta.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); } });
     $('#chImg')?.addEventListener('change', sendImage);
@@ -239,7 +242,7 @@ export function installChat(ctx) {
   FORM.chat = async f => {
     const t = $('#chText').value.trim(); if (!t) return;
     const notice = isGroup() && can('announce') && !!$('#chNotice')?.checked;
-    try { await sendMsg({ kind: notice ? 'notice' : 'text', text: t }); if (notice) { noticeMode = false; const nb = $('#chNotice'); if (nb) nb.checked = false; } $('#chText').value = ''; $('#chText').style.height = 'auto'; reply = null; drawReply(); S.dirtyView = null; const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight; }
+    try { await sendMsg({ kind: notice ? 'notice' : 'text', text: t }); if (notice) { noticeMode = false; const nb = $('#chNotice'); if (nb) nb.checked = false; } $('#chText').value = ''; $('#chText').style.height = 'auto'; $('#chText').form?.classList.remove('typing'); reply = null; drawReply(); S.dirtyView = null; const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight; }
     catch (e) { toast(friendly(e)); }
     $('#chText')?.focus();
   };
@@ -304,9 +307,12 @@ export function installChat(ctx) {
     if (!b) { b = document.createElement('a'); b.id = 'chatFab'; b.className = 'chatfab'; b.href = '#chat'; b.setAttribute('aria-label', 'Open chat'); document.body.append(b); }
     const n = api.chatUnread(); b.innerHTML = `💬${n ? `<b class="dot">${n}</b>` : ''}`;
   };
-  ACT.chatOpen = t => { const c = t.dataset.c; if (c !== cur) { cur = c; reply = null; sel = ''; lastCount = 0; } showList = false; redraw(); };
+  ACT.chatOpen = t => { const c = t.dataset.c; if (c !== cur) { cur = c; reply = null; sel = ''; lastCount = 0; } showList = false; pushChat(); redraw(); };
   ACT.chatCall = t => { if (window.confirm(`Start a private video call with ${t.dataset.n}?`)) X().callNow?.(t.dataset.u, t.dataset.n); };
-  ACT.chatBack = () => { showList = true; redraw(); };
+  const phone = () => matchMedia('(max-width:1023.98px)').matches;
+  ACT.chatBack = () => { if (history.state?.fwfChat) return history.back(); showList = true; redraw(); };
+  addEventListener('popstate', () => { if (location.hash.slice(1) === 'chat' && !showList && phone()) { showList = true; redraw(); } });
+  const pushChat = () => { if (phone() && !history.state?.fwfChat) try { history.pushState({ fwfChat: 1 }, ''); } catch (e) {} };
   ACT.chatNew = () => {
     const base = S.pubDir?.list?.length ? S.pubDir.list : isAdmin() ? S.users.filter(u => u.status === 'approved').map(u => ({ uid: u.uid, name: u.name || '', role: u.founder ? L.TRUSTEE_TITLE.en : '' })) : (S.cInfo?.users || []).map(u => ({ uid: u.uid, name: u.name || '', role: u.founder ? L.TRUSTEE_TITLE.en : '' }));
     const list = base.filter(x => x.uid && x.uid !== me()).sort((a, b) => a.name < b.name ? -1 : 1);
@@ -347,7 +353,8 @@ export function installChat(ctx) {
   ACT.chatEmoTab = t => { emoTab = +t.dataset.i; $('#emojiBox').innerHTML = emojiPanel(); };
   // the + after the quick reactions opens the whole emoji panel to react with any emoji
   ACT.chatReactMore = t => { emoFor = t.dataset.id; sel = ''; repaint(); const b = $('#emojiBox'); b.innerHTML = '<div class="xs mute" style="padding:4px 6px">Pick a reaction</div>' + emojiPanel(); b.classList.remove('hidden'); };
-  ACT.chatStkBox = () => $('#stkBox')?.classList.toggle('hidden');
+  ACT.chatStkBox = () => { $('#attBox')?.classList.add('hidden'); $('#stkBox')?.classList.toggle('hidden'); };
+  ACT.chatAtt = () => { $('#emojiBox')?.classList.add('hidden'); $('#attBox')?.classList.toggle('hidden'); };
   ACT.chatSticker = async t => { if (!can('sticker')) return; $('#stkBox')?.classList.add('hidden'); try { await sendMsg({ kind: 'sticker', text: t.dataset.e }); reply = null; drawReply(); } catch (e) { toast(friendly(e)); } };
   ACT.chatWall = () => { const n = (+(localStorage.getItem('chatWall') || 0) + 1) % WALLS.length; try { localStorage.setItem('chatWall', n); } catch (e) {} const l = $('#chatList'); if (l) { WALLS.forEach(w => w && l.classList.remove(w)); if (WALLS[n]) l.classList.add(WALLS[n]); } };
   ACT.chatStatus = async () => {
